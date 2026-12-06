@@ -17,7 +17,9 @@ const REFRESH_MS = 250;
  * it may sit deep in a tall or wide code block or a capped detail that scrolls on its own.
  */
 function reveal(range: Range) {
-  const scroller = range.startContainer.parentElement?.closest('[data-testid="transcript"]');
+  const scroller = range.startContainer.parentElement?.closest(
+    '[data-testid="transcript"], [data-testid="peer-conversation-transcript"]',
+  );
   if (!scroller) return;
   for (let box = range.startContainer.parentElement; box; box = box.parentElement) {
     const match = range.getBoundingClientRect();
@@ -56,11 +58,14 @@ export function ChatFindBar({
   scope,
   inputRef,
   onClose,
+  inline = false,
 }: {
   /** The chat column. The transcript inside it remounts when a chat's history loads. */
   scope: RefObject<HTMLElement | null>;
   inputRef: RefObject<HTMLInputElement | null>;
-  onClose: () => void;
+  onClose?: () => void;
+  /** Render docked inside a header/toolbar instead of floating; Escape and clear reset the query. */
+  inline?: boolean;
 }) {
   const { t } = useLingui();
   const [query, setQuery] = useState("");
@@ -140,13 +145,23 @@ export function ChatFindBar({
   // cancels a half-typed IME word; only a plain Escape closes the bar.
   useEventListener(window, "keydown", (event) => {
     if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event)) return;
+    if (inline) {
+      if (document.activeElement !== inputRef.current || !query) return;
+      event.preventDefault();
+      setQuery("");
+      return;
+    }
     event.preventDefault();
-    onClose();
+    onClose?.();
   });
 
   return (
     <search
-      className="flex items-center gap-1 rounded-xl border border-border bg-popover p-1 shadow-md"
+      className={
+        inline
+          ? "flex w-full items-center gap-1 rounded-lg border border-input/30 bg-input/30 px-2 py-0.5"
+          : "flex items-center gap-1 rounded-xl border border-border bg-popover p-1 shadow-md"
+      }
       data-testid="chat-find"
     >
       <Input
@@ -155,7 +170,7 @@ export function ChatFindBar({
         aria-label={t`Find in chat`}
         placeholder={t`Find in chat`}
         value={query}
-        autoFocus
+        autoFocus={!inline}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
@@ -163,7 +178,11 @@ export function ChatFindBar({
             step(event.shiftKey ? -1 : 1);
           }
         }}
-        className="w-56 border-0 bg-transparent shadow-none focus-visible:ring-0"
+        className={
+          inline
+            ? "min-w-0 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0"
+            : "w-56 border-0 bg-transparent shadow-none focus-visible:ring-0"
+        }
       />
       {query.trim() ? (
         <span
@@ -191,9 +210,17 @@ export function ChatFindBar({
       >
         <ChevronDown size={16} strokeWidth={1.8} />
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label={t`Close`} onClick={onClose}>
-        <X size={16} strokeWidth={1.8} />
-      </Button>
+      {inline ? (
+        query ? (
+          <Button variant="ghost" size="icon-sm" aria-label={t`Clear`} onClick={() => setQuery("")}>
+            <X size={16} strokeWidth={1.8} />
+          </Button>
+        ) : null
+      ) : (
+        <Button variant="ghost" size="icon-sm" aria-label={t`Close`} onClick={onClose}>
+          <X size={16} strokeWidth={1.8} />
+        </Button>
+      )}
     </search>
   );
 }

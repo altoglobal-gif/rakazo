@@ -35,25 +35,7 @@ vi.mock("@rakazo/ui-web", async () => {
         {children}
       </button>
     ),
-    ListSearchInput: ({
-      query,
-      setQuery,
-      label,
-      placeholder,
-    }: {
-      query: string;
-      setQuery: (next: string) => void;
-      label: string;
-      placeholder: string;
-    }) => (
-      <input
-        type="search"
-        aria-label={label}
-        placeholder={placeholder}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
-    ),
+    Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
     ...dialog,
     Spinner: () => null,
     cn: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
@@ -336,26 +318,40 @@ it("reveals Jump to latest when scrolled up and snaps back on click", async () =
   expect(jump?.getAttribute("aria-hidden")).toBe("true");
 });
 
-it("filters messages as the reader searches and shows No matches when empty", async () => {
+it("counts matches and steps through them without hiding the rest of the exchange", async () => {
   scrollHeight.mockReturnValue(5_000);
   clientHeight.mockReturnValue(600);
-  api.messages.mockResolvedValue({ messages: exchange(10), olderCursor: null });
+  const originalRect = Range.prototype.getBoundingClientRect;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 120, 40, 20);
+  try {
+    api.messages.mockResolvedValue({ messages: exchange(5), olderCursor: null });
 
-  await open();
-  const input = document.querySelector<HTMLInputElement>('input[aria-label="Search"]');
-  expect(input).not.toBeNull();
-  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await open();
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]');
+    expect(input).not.toBeNull();
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
 
-  act(() => {
-    setValue?.call(input, "note 7");
-    input?.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  expect(document.body.textContent).toContain("note 7");
-  expect(document.body.textContent).not.toContain("note 2");
+    act(() => {
+      setValue?.call(input, "note");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(document.body.textContent).toContain("1/5");
+    expect(document.body.textContent).toContain("note 0");
+    expect(document.body.textContent).toContain("note 4");
 
-  act(() => {
-    setValue?.call(input, "no-such-topic");
-    input?.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  expect(document.body.textContent).toContain("No matches");
+    const next = document.querySelector<HTMLButtonElement>('button[aria-label="Next match"]');
+    const prev = document.querySelector<HTMLButtonElement>('button[aria-label="Previous match"]');
+    act(() => next?.click());
+    expect(document.body.textContent).toContain("2/5");
+    act(() => prev?.click());
+    expect(document.body.textContent).toContain("1/5");
+
+    act(() => {
+      setValue?.call(input, "no-such-topic");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(document.body.textContent).toContain("No matches");
+  } finally {
+    Range.prototype.getBoundingClientRect = originalRect;
+  }
 });

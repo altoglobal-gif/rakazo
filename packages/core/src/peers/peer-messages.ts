@@ -120,23 +120,29 @@ function blockSearchText(block: MessageBlock): string {
   }
 }
 
-/** Narrow a peer transcript to messages whose text, speaker or attachments match `query`. */
-export function filterPeerMessages(
+/** Indexes of peer messages whose text, speaker or attachments match `query`, in order. */
+export function findPeerMessageMatches(
   messages: readonly PeerMessage[],
   query: string,
   names?: { botName?: string; peerBotName?: string },
-): PeerMessage[] {
+): number[] {
   const needle = query.trim().toLowerCase();
-  if (!needle) return [...messages];
-  return messages.filter((message) => {
+  if (!needle) return [];
+  const matched: number[] = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (!message) continue;
     const speaker =
       message.direction === "sent"
         ? (names?.botName ?? "")
         : (names?.peerBotName ?? message.peerBotName);
-    if (message.text.toLowerCase().includes(needle)) return true;
-    if (speaker.toLowerCase().includes(needle)) return true;
-    return (message.blocks ?? []).some((block) =>
-      blockSearchText(block).toLowerCase().includes(needle),
-    );
-  });
+    if (
+      message.text.toLowerCase().includes(needle) ||
+      speaker.toLowerCase().includes(needle) ||
+      (message.blocks ?? []).some((block) => blockSearchText(block).toLowerCase().includes(needle))
+    ) {
+      matched.push(index);
+    }
+  }
+  return matched;
 }

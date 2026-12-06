@@ -1,6 +1,6 @@
 import type { ThreadMessage } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { filterPeerMessages, peerConversations, peerMessagesFrom } from "./peer-messages.js";
+import { findPeerMessageMatches, peerConversations, peerMessagesFrom } from "./peer-messages.js";
 
 function message(id: string, createdAt: string, blocks: ThreadMessage["blocks"]): ThreadMessage {
   return { id, threadId: "t_1", seq: 1, role: "bot", blocks, createdAt };
@@ -46,7 +46,7 @@ describe("peer conversations", () => {
     expect(peerConversations([plainText])).toEqual([]);
   });
 
-  it("filters peer messages by text, speaker and attachment title", () => {
+  it("finds peer message indexes matching text, speaker or attachment title", () => {
     const withPage = message("m_4", "2026-08-25T10:03:00.000Z", [
       { kind: "page", pageId: "p_1", title: "Quarterly Summary", version: 1 },
     ]);
@@ -62,15 +62,9 @@ describe("peer conversations", () => {
         createdAt: withPage.createdAt,
       },
     ];
-    expect(filterPeerMessages(list, "  ", { botName: "Chief" })).toHaveLength(3);
-    expect(filterPeerMessages(list, "Q3", { botName: "Chief" }).map((m) => m.messageId)).toEqual([
-      "m_1",
-    ]);
-    expect(
-      filterPeerMessages(list, "analyst", { botName: "Chief" }).map((m) => m.messageId),
-    ).toEqual(["m_2"]);
-    expect(
-      filterPeerMessages(list, "quarterly", { botName: "Chief" }).map((m) => m.messageId),
-    ).toEqual(["m_4"]);
+    expect(findPeerMessageMatches(list, "  ", { botName: "Chief" })).toEqual([]);
+    expect(findPeerMessageMatches(list, "Q3", { botName: "Chief" })).toEqual([0]);
+    expect(findPeerMessageMatches(list, "analyst", { botName: "Chief" })).toEqual([1]);
+    expect(findPeerMessageMatches(list, "quarterly", { botName: "Chief" })).toEqual([2]);
   });
 });

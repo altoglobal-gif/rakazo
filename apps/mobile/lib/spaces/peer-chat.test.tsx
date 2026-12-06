@@ -9,10 +9,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import PeerChat from "../../app/peer-chat";
 import { queryClient } from "../query/query";
 
-const { rpc, back, scrollToEnd, scrollProps } = vi.hoisted(() => ({
+const { rpc, back, scrollToEnd, scrollTo, scrollProps } = vi.hoisted(() => ({
   rpc: vi.fn(),
   back: vi.fn(),
   scrollToEnd: vi.fn(),
+  scrollTo: vi.fn(),
   scrollProps: {
     current: {} as {
       onLayout?: () => void;
@@ -36,15 +37,6 @@ vi.mock("../i18n/i18n", () => ({ useDateLocale: () => "en-US" }));
 vi.mock("../../components/thread/thread-list-controls", () => ({
   JumpToLatestButton: ({ onPress }: { onPress: () => void }) =>
     createElement("button", { type: "button", "aria-label": "Jump to latest", onClick: onPress }),
-}));
-vi.mock("../../components/ui/list-search-input", () => ({
-  ListSearchInput: ({ query, setQuery }: { query: string; setQuery: (next: string) => void }) =>
-    createElement("input", {
-      type: "search",
-      "aria-label": "Search",
-      value: query,
-      onChange: (event: { target: { value: string } }) => setQuery(event.target.value),
-    }),
 }));
 
 vi.mock("../pages/page-card-detail", () => ({ useChatOnScreen: vi.fn() }));
@@ -154,7 +146,36 @@ vi.mock("react-native", () => {
         children,
       ),
     Text: view,
-    View: view,
+    TextInput: ({
+      value,
+      onChangeText,
+      accessibilityLabel,
+      placeholder,
+    }: {
+      value?: string;
+      onChangeText?: (next: string) => void;
+      accessibilityLabel?: string;
+      placeholder?: string;
+    }) =>
+      createElement("input", {
+        type: "search",
+        "aria-label": accessibilityLabel,
+        placeholder,
+        value,
+        onChange: (event: { target: { value: string } }) => onChangeText?.(event.target.value),
+      }),
+    View: ({
+      children,
+      onLayout,
+    }: {
+      children?: ReactNode;
+      onLayout?: (event: { nativeEvent: { layout: { y: number } } }) => void;
+    }) => {
+      useEffect(() => {
+        onLayout?.({ nativeEvent: { layout: { y: 400 } } });
+      }, [onLayout]);
+      return createElement("div", null, children);
+    },
     ScrollView: ({
       ref,
       children,
@@ -173,7 +194,7 @@ vi.mock("react-native", () => {
         };
       }) => void;
     }) => {
-      useImperativeHandle(ref, () => ({ scrollToEnd }));
+      useImperativeHandle(ref, () => ({ scrollToEnd, scrollTo }));
       scrollProps.current = props;
       return createElement("div", null, children);
     },
@@ -189,6 +210,7 @@ afterEach(() => {
   rpc.mockReset();
   back.mockReset();
   scrollToEnd.mockReset();
+  scrollTo.mockReset();
 });
 
 async function open(messages?: unknown[]) {
@@ -386,16 +408,25 @@ it("snaps on layout and shows Jump to latest once scrolled up", async () => {
   expect(screen.querySelector('button[aria-label="Jump to latest"]')).toBeNull();
 });
 
-it("filters messages when searching and shows No matches when empty", async () => {
+it("counts matches and steps through them with Previous/Next while keeping all messages", async () => {
   const screen = await open();
-  const input = screen.querySelector<HTMLInputElement>('input[aria-label="Search"]');
+  const input = screen.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]');
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   act(() => {
-    setValue?.call(input, "note 37");
+    setValue?.call(input, "note 3");
     input?.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  expect(screen.textContent).toContain("note 37");
-  expect(screen.textContent).not.toContain("note 5");
+  // note 3, note 30..39 = 11 matches
+  expect(screen.textContent).toContain("1/11");
+  expect(screen.textContent).toContain("note 0");
+  expect(scrollTo).toHaveBeenCalledWith({ y: 336, animated: true });
+
+  const next = screen.querySelector<HTMLButtonElement>('button[aria-label="Next match"]');
+  const prev = screen.querySelector<HTMLButtonElement>('button[aria-label="Previous match"]');
+  act(() => next?.click());
+  expect(screen.textContent).toContain("2/11");
+  act(() => prev?.click());
+  expect(screen.textContent).toContain("1/11");
 
   act(() => {
     setValue?.call(input, "missing-word");

@@ -3,7 +3,7 @@ import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import type { PeerConversation } from "@rakazo/core";
 import {
   displayName,
-  filterPeerMessages,
+  findPeerMessageMatches,
   loadPeerHistory,
   needsTimeSeparator,
   newestPageCards,
@@ -13,7 +13,7 @@ import {
 import { typeScale } from "@rakazo/ui-tokens";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { Fragment, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from "react-native";
 import {
   ActivityIndicator,
@@ -22,16 +22,17 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { InlineImageAttachment } from "../components/media/inline-image-attachment";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
+import { NativeSymbol } from "../components/native/native-symbol";
 import { SheetCloseButton } from "../components/native/sheet-close-button";
 import { JumpToLatestButton } from "../components/thread/thread-list-controls";
 import { TimeSeparator } from "../components/thread/time-separator";
-import { ListSearchInput } from "../components/ui/list-search-input";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { openMobileArtifact } from "../lib/artifacts/artifact-open";
@@ -108,31 +109,63 @@ export default function PeerChat() {
         ? { kind: "failed" }
         : { kind: "loading" };
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const rowOffsets = useRef(new Map<number, number>());
   const followingEnd = useRef(true);
   const [atEnd, setAtEnd] = useState(true);
   const [query, setQuery] = useState("");
+  const [matchCursor, setMatchCursor] = useState(0);
 
   const chat = state.kind === "ready" ? state.chat : null;
+  const messages = chat?.messages ?? [];
   const newestPages = newestPageCards(
-    (chat?.messages ?? []).map((message) => ({
+    messages.map((message) => ({
       id: message.messageId,
       blocks: message.blocks ?? [],
     })),
   );
   const peerName = displayName(chat?.peerBotName ?? params.peerBotName, t`Bot`);
-  const visibleMessages = useMemo(
+  const matches = useMemo(
     () =>
-      filterPeerMessages(chat?.messages ?? [], query, {
+      findPeerMessageMatches(messages, query, {
         botName,
         peerBotName: peerName,
       }),
-    [chat?.messages, query, botName, peerName],
+    [messages, query, botName, peerName],
   );
-  const isFiltering = query.trim().length > 0;
+  const matchSet = useMemo(() => new Set(matches), [matches]);
+  const hasQuery = query.trim().length > 0;
+  const activeCursor = matches.length > 0 ? Math.min(matchCursor, matches.length - 1) : -1;
+  const activeMessageIndex = activeCursor === -1 ? -1 : (matches[activeCursor] ?? -1);
 
   function snapToEnd(animated: boolean) {
     scrollRef.current?.scrollToEnd({ animated });
   }
+
+  function scrollToMessage(messageIndex: number) {
+    const y = rowOffsets.current.get(messageIndex);
+    if (y === undefined) return;
+    followingEnd.current = false;
+    scrollRef.current?.scrollTo({ y: Math.max(0, y - 64), animated: true });
+  }
+
+  function stepMatch(by: 1 | -1) {
+    if (matches.length === 0) return;
+    const next = (activeCursor + by + matches.length) % matches.length;
+    setMatchCursor(next);
+    const target = matches[next];
+    if (target !== undefined) scrollToMessage(target);
+  }
+
+  useEffect(() => {
+    setMatchCursor(0);
+    if (matches[0] !== undefined) {
+      const y = rowOffsets.current.get(matches[0]);
+      if (y !== undefined) {
+        followingEnd.current = false;
+        scrollRef.current?.scrollTo({ y: Math.max(0, y - 64), animated: true });
+      }
+    }
+  }, [matches]);
 
   function handleScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
@@ -168,18 +201,72 @@ export default function PeerChat() {
           ),
         }}
       />
-      {chat && chat.messages.length > 0 ? (
-        <View style={styles.searchWrap}>
-          <ListSearchInput
-            query={query}
-            setQuery={(next) => {
+      {messages.length > 0 ? (
+        <View style={styles.findBar}>
+          <TextInput
+            accessibilityLabel={t`Find in chat`}
+            placeholder={t`Find in chat`}
+            placeholderTextColor={native.secondaryLabel}
+            value={query}
+            onChangeText={(next) => {
               setQuery(next);
-              if (!next.trim()) {
-                followingEnd.current = true;
-                setAtEnd(true);
-              }
+              if (!next.trim()) setMatchCursor(0);
             }}
+            onSubmitEditing={() => stepMatch(1)}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            style={styles.findInput}
           />
+          {hasQuery ? (
+            <Text style={styles.findCount} numberOfLines={1}>
+              {matches.length === 0 ? t`No matches` : `${activeCursor + 1}/${matches.length}`}
+            </Text>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t`Previous match`}
+            disabled={matches.length === 0}
+            onPress={() => stepMatch(-1)}
+            hitSlop={6}
+            style={[styles.findButton, matches.length === 0 && styles.findButtonDisabled]}
+          >
+            <NativeSymbol
+              ios="chevron.up"
+              android="chevron-up"
+              color={tokens.foreground}
+              size={18}
+            />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t`Next match`}
+            disabled={matches.length === 0}
+            onPress={() => stepMatch(1)}
+            hitSlop={6}
+            style={[styles.findButton, matches.length === 0 && styles.findButtonDisabled]}
+          >
+            <NativeSymbol
+              ios="chevron.down"
+              android="chevron-down"
+              color={tokens.foreground}
+              size={18}
+            />
+          </Pressable>
+          {query ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t`Clear`}
+              onPress={() => {
+                setQuery("");
+                setMatchCursor(0);
+              }}
+              hitSlop={6}
+              style={styles.findButton}
+            >
+              <NativeSymbol ios="xmark" android="close" color={tokens.mutedForeground} size={16} />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       <View style={styles.body}>
@@ -187,12 +274,12 @@ export default function PeerChat() {
           ref={scrollRef}
           // Opens at the latest message like a chat; older ones are above.
           onLayout={() => {
-            if (followingEnd.current && !isFiltering && visibleMessages.length > 0) {
+            if (followingEnd.current && !hasQuery && messages.length > 0) {
               snapToEnd(false);
             }
           }}
           onContentSizeChange={() => {
-            if (followingEnd.current && !isFiltering) snapToEnd(false);
+            if (followingEnd.current && !hasQuery) snapToEnd(false);
           }}
           onScrollBeginDrag={() => {
             followingEnd.current = false;
@@ -214,26 +301,32 @@ export default function PeerChat() {
                 <Text style={styles.retry}>{t`Try again`}</Text>
               </Pressable>
             </View>
-          ) : !chat?.messages.length ? (
+          ) : !messages.length ? (
             <View style={styles.center}>
               <Text style={styles.muted}>{t`No messages yet`}</Text>
             </View>
-          ) : visibleMessages.length === 0 ? (
-            <View style={styles.center}>
-              <Text style={styles.muted}>{t`No matches`}</Text>
-            </View>
           ) : (
-            visibleMessages.map((item, index) => {
+            messages.map((item, index) => {
               const sent = item.direction === "sent";
               const hasInlineImages = item.blocks?.some(isInlineImageBlock);
-              const bubbleStyle = [styles.bubble, sent && styles.sentBubble];
+              const isMatched = matchSet.has(index);
+              const isActiveMatch = index === activeMessageIndex;
+              const bubbleStyle = [
+                styles.bubble,
+                sent && styles.sentBubble,
+                isMatched && styles.matchedBubble,
+                isActiveMatch && styles.activeMatchBubble,
+              ];
               const showTime =
                 Boolean(item.createdAt) &&
-                needsTimeSeparator(item.createdAt, visibleMessages[index - 1]?.createdAt);
+                needsTimeSeparator(item.createdAt, messages[index - 1]?.createdAt);
               return (
                 <Fragment key={`${item.messageId}-${index}`}>
                   {showTime ? <TimeSeparator createdAt={item.createdAt} /> : null}
                   <View
+                    onLayout={(event) => {
+                      rowOffsets.current.set(index, event.nativeEvent.layout.y);
+                    }}
                     style={[
                       styles.message,
                       item.blocks?.some((block) => block.kind === "page") && { width: "85%" },
@@ -328,7 +421,7 @@ export default function PeerChat() {
             })
           )}
         </ScrollView>
-        {!atEnd && visibleMessages.length > 0 ? (
+        {!atEnd && messages.length > 0 ? (
           <JumpToLatestButton
             bottomInset={insets.bottom}
             insetEnd={16}
@@ -361,7 +454,39 @@ function createStyles() {
     name: { ...typeScale.footnote, fontWeight: "600", flexShrink: 1 },
     screen: { flex: 1, backgroundColor: native.page },
     body: { flex: 1 },
-    searchWrap: { paddingHorizontal: 16, paddingTop: 12 },
+    findBar: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      marginHorizontal: 16,
+      marginTop: 10,
+      marginBottom: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 10,
+      backgroundColor: native.fill,
+    },
+    findInput: {
+      flex: 1,
+      minWidth: 0,
+      color: native.label,
+      fontSize: 15,
+      paddingVertical: 6,
+    },
+    findCount: {
+      color: tokens.mutedForeground,
+      ...typeScale.footnote,
+      fontVariant: ["tabular-nums"],
+      paddingHorizontal: 4,
+    },
+    findButton: {
+      width: 32,
+      height: 32,
+      borderRadius: 8,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    findButtonDisabled: { opacity: 0.35 },
     content: { flexGrow: 1, paddingHorizontal: 16, paddingVertical: 16, gap: 10 },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
     muted: { color: tokens.mutedForeground, ...typeScale.body, textAlign: "center" },
@@ -372,6 +497,14 @@ function createStyles() {
       paddingHorizontal: 14,
       paddingVertical: 9,
       backgroundColor: tokens.muted,
+    },
+    matchedBubble: {
+      borderWidth: 1,
+      borderColor: tokens.border,
+    },
+    activeMatchBubble: {
+      borderWidth: 2,
+      borderColor: tokens.primary,
     },
     sent: { alignSelf: "flex-end" },
     received: { alignSelf: "flex-start" },

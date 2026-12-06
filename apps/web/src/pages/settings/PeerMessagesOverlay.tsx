@@ -2,7 +2,6 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import {
-  filterPeerMessages,
   loadPeerHistory,
   needsTimeSeparator,
   newestPageCards,
@@ -16,7 +15,6 @@ import {
   DialogClose,
   DialogContent,
   DialogTitle,
-  ListSearchInput,
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -31,7 +29,9 @@ import { transcriptIsNearEnd } from "../../lib/chat/transcript-scroll";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
+import { useEventListener } from "../../lib/use-event-listener";
 import { TimeSeparator } from "../shell/chat/chat-context";
+import { ChatFindBar } from "../shell/chat/chat-find-bar";
 import { ArtifactImage, ChartBlockView } from "../shell/chat/message-cards";
 import { ProductsBlockView } from "../shell/chat/products-block";
 
@@ -87,7 +87,6 @@ export function PeerMessagesOverlay({
     if (!history.data) return null;
     return peerConversations(history.data).find((entry) => entry.peerBotId === peerBotId) ?? null;
   }, [history.data, peerBotId]);
-  const [query, setQuery] = useState("");
   const [atEnd, setAtEnd] = useState(true);
   const newestPages = newestPageCards(
     (conversation?.messages ?? []).map((message) => ({
@@ -96,15 +95,8 @@ export function PeerMessagesOverlay({
     })),
   );
   const peerBotName = conversation?.peerBotName ?? initialPeerBotName;
-  const visibleMessages = useMemo(
-    () =>
-      filterPeerMessages(conversation?.messages ?? [], query, {
-        botName,
-        peerBotName,
-      }),
-    [conversation?.messages, query, botName, peerBotName],
-  );
-  const isFiltering = query.trim().length > 0;
+  const scopeRef = useRef<HTMLDivElement | null>(null);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const followingEnd = useRef(true);
@@ -113,16 +105,16 @@ export function PeerMessagesOverlay({
   const attachTranscript = useCallback(
     (element: HTMLDivElement | null) => {
       transcriptRef.current = element;
-      if (element && conversation && followingEnd.current && !isFiltering) {
+      if (element && conversation && followingEnd.current) {
         element.scrollTop = element.scrollHeight;
       }
     },
-    [conversation, isFiltering],
+    [conversation],
   );
 
   // Markdown blocks and images settle after the initial render; keep snapping while following.
   useEffect(() => {
-    if (!conversation || isFiltering || typeof ResizeObserver === "undefined") return;
+    if (!conversation || typeof ResizeObserver === "undefined") return;
     const content = contentRef.current;
     if (!content) return;
     const observer = new ResizeObserver(() => {
@@ -131,7 +123,16 @@ export function PeerMessagesOverlay({
     });
     observer.observe(content);
     return () => observer.disconnect();
-  }, [conversation, isFiltering]);
+  }, [conversation]);
+
+  useEventListener(window, "keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+      if (!findInputRef.current) return;
+      event.preventDefault();
+      findInputRef.current.focus();
+      findInputRef.current.select();
+    }
+  });
 
   function jumpToLatest() {
     const element = transcriptRef.current;
@@ -196,18 +197,7 @@ export function PeerMessagesOverlay({
 
         {conversation && conversation.messages.length > 0 ? (
           <div className={`border-b border-sidebar-border py-2.5 ${TRANSCRIPT_CONTENT_PADDING}`}>
-            <ListSearchInput
-              query={query}
-              setQuery={(next) => {
-                setQuery(next);
-                if (!next.trim()) {
-                  followingEnd.current = true;
-                  setAtEnd(true);
-                }
-              }}
-              label={t`Search`}
-              placeholder={t`Search`}
-            />
+            <ChatFindBar scope={scopeRef} inputRef={findInputRef} inline />
           </div>
         ) : null}
 
@@ -238,12 +228,8 @@ export function PeerMessagesOverlay({
           <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
             <Trans>No messages with {peerBotName} yet.</Trans>
           </div>
-        ) : visibleMessages.length === 0 ? (
-          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
-            <Trans>No matches</Trans>
-          </div>
         ) : (
-          <div className="relative flex min-h-0 flex-1 flex-col">
+          <div ref={scopeRef} data-finding="" className="relative flex min-h-0 flex-1 flex-col">
             <div
               ref={attachTranscript}
               data-testid="peer-conversation-transcript"
@@ -255,20 +241,23 @@ export function PeerMessagesOverlay({
               className={`rk-scroll flex min-h-0 flex-1 flex-col overflow-y-auto py-5 md:py-6 ${TRANSCRIPT_CONTENT_PADDING}`}
             >
               <div ref={contentRef} className="flex flex-col gap-2.5">
-                {visibleMessages.map((peerMessage, index) => {
+                {conversation.messages.map((peerMessage, index) => {
                   const sent = peerMessage.direction === "sent";
                   const showTime =
                     Boolean(peerMessage.createdAt) &&
                     needsTimeSeparator(
                       peerMessage.createdAt,
-                      visibleMessages[index - 1]?.createdAt,
+                      conversation.messages[index - 1]?.createdAt,
                     );
                   return (
                     <Fragment key={`${peerMessage.messageId}-${index}`}>
                       {showTime ? (
                         <TimeSeparator createdAt={peerMessage.createdAt} locale={locale} />
                       ) : null}
-                      <div className={`flex ${sent ? "justify-end" : "justify-start"}`}>
+                      <div
+                        data-message-id={peerMessage.messageId}
+                        className={`flex ${sent ? "justify-end" : "justify-start"}`}
+                      >
                         <div
                           className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart" || block.kind === "products") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl px-4 py-2.5 ${
                             sent ? "bg-accent" : "bg-muted"
