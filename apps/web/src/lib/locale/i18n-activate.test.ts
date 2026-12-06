@@ -61,6 +61,8 @@ describe("activateUiLocale", () => {
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
+      vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 
     const locale = await activateUiLocale("de");
@@ -120,6 +122,10 @@ describe("activateUiLocale", () => {
       th: async () => {
         throw new Error("th missing");
       },
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
+      vi: async () => {
+        throw new Error("vi missing");
+      },
     });
 
     const locale = await activateUiLocale("ko");
@@ -147,6 +153,8 @@ describe("activateUiLocale", () => {
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
+      vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 
     const first = activateUiLocale("de");
@@ -179,6 +187,8 @@ describe("activateUiLocale", () => {
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
+      vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 
     await activateUiLocale("en");
@@ -216,6 +226,8 @@ describe("activateUiLocale", () => {
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
+      vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 
     await activateUiLocale("en");

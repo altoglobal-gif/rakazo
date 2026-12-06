@@ -126,6 +126,8 @@ function CreateShot() {
     <main data-ready={ready ? "true" : "false"} className="min-h-screen bg-background">
       <CreateBotDialog
         avatarSet="organic"
+        spaces={[]}
+        currentSpaceId={null}
         onCreate={async () => undefined}
         onCancel={() => undefined}
       />
@@ -170,7 +172,12 @@ function RoutineShot() {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventContains: {},
+    savedEventFilters: {},
+    eventWhere: {},
     active: true,
+    timezone: null,
+    endsOn: "",
     runAtLocal: "",
     modelKey: "",
     thinkingLevel: "",
@@ -200,6 +207,7 @@ function RoutineShot() {
         onTestRun={() => undefined}
         onDelete={() => undefined}
         onEnsureWebhook={async () => undefined}
+        onRotateWebhook={async () => undefined}
         onRevealWebhook={async () => undefined}
         onHideWebhook={() => undefined}
       />
@@ -326,8 +334,6 @@ function SubscriptionShot() {
         name="Ada"
         section="models"
         onSectionChange={() => undefined}
-        memoryConfig={null}
-        onMemoryConfigChange={() => undefined}
         timezone="UTC"
         onTimezoneChange={async () => undefined}
         labs={[]}

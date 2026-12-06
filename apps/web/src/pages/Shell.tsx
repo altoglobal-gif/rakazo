@@ -1,12 +1,13 @@
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
-import { DEFAULT_NEW_BOT_AVATAR_SET, hasLab } from "@rakazo/contracts";
+import { hasLab } from "@rakazo/contracts";
 import { chatWoke } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import type { Ref } from "react";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { CallCard } from "../components/call/CallCard";
@@ -15,7 +16,6 @@ import { ComputerUpdateProgress } from "../components/computers/ComputerUpdatePr
 import { PageLoading } from "../components/PageLoading";
 import { PageViewHost } from "../components/pages/PageViewHost";
 import { authClient } from "../lib/auth/auth";
-import { peekBootstrapSeed } from "../lib/bootstrap";
 import { toolActivityPreference } from "../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-pref";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
@@ -23,18 +23,14 @@ import { desktopBridge } from "../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
 import { botsSidebarDensityPreference } from "../lib/preferences/bots-sidebar-density-pref";
 import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/chat-preferences";
-import {
-  lastChatKey,
-  lastChatOf,
-  queryClient,
-  spaceQueries,
-  spaceSeedKey,
-} from "../lib/query/query";
+import { queryClient, spaceQueries } from "../lib/query/query";
 import type { RpcClient } from "../lib/query/rpc";
 import { createSpaceRpc, selectedSpaceId } from "../lib/query/rpc";
 import { SpaceRpcProvider } from "../lib/query/space-rpc";
 import { InboundOriginProvider } from "../lib/routines/inbound-url";
+import { useRailSpaceSwitch } from "./shell/app-rail";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
+import { createBotInSpace } from "./shell/bots/create-bot-in-space";
 import { useTeaching } from "./shell/bots/use-teaching";
 import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
@@ -69,10 +65,16 @@ import { SnoozedChats } from "./shell/sidebar/snoozed-chats";
 import { useChatSnooze } from "./shell/sidebar/use-chat-snooze";
 import { useMobileSidebar } from "./shell/sidebar/use-mobile-sidebar";
 import { useSidebarExpansion } from "./shell/sidebar/use-sidebar-expansion";
+import { useSidebarScroll } from "./shell/sidebar/use-sidebar-scroll";
 import { useSidebarSearch } from "./shell/sidebar/use-sidebar-search";
 import { useSidebarView } from "./shell/sidebar/use-sidebar-view";
 import { useSnoozeClock } from "./shell/sidebar/use-snooze-clock";
-import { useRosterDrop, useSpaceBootstrap, useSpaceRoster } from "./shell/sidebar/use-space-roster";
+import {
+  useRosterDrop,
+  useSpaceBootstrap,
+  useSpaceRoster,
+  useSpaceRosterSeed,
+} from "./shell/sidebar/use-space-roster";
 import { useSpaceEpoch } from "./shell/space-switch";
 import { TimezonePrompt, withSavedTimezone } from "./shell/timezone-prompt";
 import { useActiveChat } from "./shell/use-active-chat";
@@ -83,7 +85,7 @@ import { useReportedUiLocale } from "./shell/use-reported-ui-locale";
 import { useRightPanel, useRightPanelRestore } from "./shell/use-right-panel";
 import { useRoutineEditor } from "./shell/use-routine-editor";
 import { useRoutineList } from "./shell/use-routine-list";
-import { useShellNavigation } from "./shell/use-shell-navigation";
+import { chatAlertRoute, useShellNavigation } from "./shell/use-shell-navigation";
 import { useShellReadyMarks } from "./shell/use-shell-ready-marks";
 import { useShellSettings } from "./shell/use-shell-settings";
 import { useShellShortcutActions } from "./shell/use-shell-shortcut-actions";
@@ -92,12 +94,13 @@ import { useSpaceActions } from "./shell/use-space-actions";
 import { useOpenSpaceChat } from "./shell/use-space-switch";
 
 export function ShellPage() {
-  // A new key per space switch, so nothing from the previous space survives it.
+  // Reset the Space's shell while keeping the scroll position of the shared roster.
   const spaceEpoch = useSpaceEpoch();
-  return <SpaceShell key={spaceEpoch} />;
+  const sidebarScrollRef = useSidebarScroll();
+  return <SpaceShell key={spaceEpoch} sidebarScrollRef={sidebarScrollRef} />;
 }
 
-function SpaceShell() {
+function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement> }) {
   const { botId, groupId } = useParams();
   const [shellSpaceId] = useState(selectedSpaceId);
   const [rpc] = useState(() => createSpaceRpc(shellSpaceId));
@@ -105,15 +108,7 @@ function SpaceShell() {
   const userId = session.data?.user.id;
   // Held from the first render, so Cmd/Ctrl+N works before the sidebar has data.
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
-  // A revisited space, or the shell reopened from another page, starts from what it showed
-  // last time while its fresh bootstrap loads.
-  const [{ seed, startChat }] = useState(() => {
-    const primed = peekBootstrapSeed(botId);
-    if (primed) return { seed: primed, startChat: undefined };
-    const cached = queryClient.getQueryData(spaceSeedKey(userId ?? null, shellSpaceId));
-    const lastChat = queryClient.getQueryData(lastChatKey(userId ?? null, shellSpaceId));
-    return { seed: cached, startChat: botId || groupId ? undefined : lastChatOf(cached, lastChat) };
-  });
+  const { seed, startChat } = useSpaceRosterSeed(userId ?? null, shellSpaceId, botId, groupId);
   const {
     navigate,
     navigationRevision,
@@ -183,7 +178,6 @@ function SpaceShell() {
     refreshAgentSkills,
     messagingEnabled: messagingSurfaceEnabled,
     messagingProviders,
-    memoryProviderConfig,
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
   const { call, callBot, openCall } = useBotCall({
@@ -196,6 +190,7 @@ function SpaceShell() {
   const [panelCoversChat, setPanelCoversChat] = useState(false);
   const [panelOverlays, setPanelOverlays] = useState(false);
   const pages = usePagesForChat();
+  const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const sidebar = useSidebarView({
     userId,
     isMobile: isMobileSidebar,
@@ -206,8 +201,8 @@ function SpaceShell() {
     botSections,
     searchQuery: search.query,
     now: snoozeNow,
+    openSpaceChat: openSpaceChatRef,
   });
-
   const { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble } =
     useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
   const selectBot = useCallback(
@@ -221,7 +216,6 @@ function SpaceShell() {
   const { computerOpen, setComputerOpen, commitComputer } = computerState;
   useReportedUiLocale(rpc, bootstrapMe?.locale);
   const dialogs = useShellDialogs();
-  const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const rosterSignals = useSpaceBootstrap({
     roster,
     thread,
@@ -244,9 +238,10 @@ function SpaceShell() {
       rpc,
       activeBotId,
       activeGroupId,
+      notificationSounds: me?.chatPreferences?.notificationSounds,
       openChat: (alert) => {
         setMobileSidebarOpen(false);
-        navigate(alert.groupId ? `/app/g/${alert.groupId}` : `/app/${alert.botId}`);
+        navigate(chatAlertRoute(alert));
       },
       meId: userId,
       groupsRef,
@@ -401,6 +396,7 @@ function SpaceShell() {
   useLayoutEffect(() => {
     openSpaceChatRef.current = openSpaceChat;
   }, [openSpaceChat]);
+  useRailSpaceSwitch(openSpaceChat);
 
   const view = useTranscriptView({
     snapshot,
@@ -557,8 +553,8 @@ function SpaceShell() {
   const { replyToMessage, quoteMessage, markMessageUnread } = useMessageActions({
     activeId: active?.id,
     groupId,
-    setReplyTarget: composer.setReplyTarget,
-    setReplyQuote: composer.setReplyQuote,
+    replyToMessage: composer.replyToMessage,
+    addQuote: composer.addQuote,
     focusComposer,
     quoteBlocked: computerOpen || mobileSidebarOpen || Boolean(isMobileSidebar && panel),
     markBotUnread: read.markBotUnread,
@@ -603,15 +599,20 @@ function SpaceShell() {
     navigate(`/app/${bot.id}`);
     setPanel(null);
   }
-
-  async function createBot(input: CreateBotDialogInput, client: RpcClient) {
-    const isFirstBot = botsRef.current.length === 0;
-    const bot = await client.bots.create({ ...input, notifyOnFinish: true });
+  function openAndRefreshBot(bot: Bot) {
     openCreatedBot(bot);
-    dialogs.setCreateBotOpen(false);
-    await composer.startFocusPrompt(bot.id, isFirstBot);
-    await bestEffort("refresh bots after creating one", refreshBots());
+    void bestEffort("refresh bots after opening one", refreshBots());
   }
+
+  const createBot = (input: CreateBotDialogInput, client: RpcClient) =>
+    createBotInSpace(input, client, {
+      navigationRevision,
+      openSpaceChat,
+      openCreatedBot,
+      refreshBots,
+      startFocusPrompt: composer.startFocusPrompt,
+      closeDialog: () => dialogs.setCreateBotOpen(false),
+    });
 
   const chatMenu = useChatMenu({
     bots,
@@ -655,6 +656,7 @@ function SpaceShell() {
         />
       ) : null}
       <ShellSidebar
+        scrollRef={sidebarScrollRef}
         isMobile={isMobileSidebar}
         mobileOpen={mobileSidebarOpen}
         setMobileOpen={setMobileSidebarOpen}
@@ -736,6 +738,8 @@ function SpaceShell() {
       />
 
       <ChatColumn
+        pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
+        onJumpToMessage={jumpToReplyMessage}
         drawerOpen={mobileSidebarOpen}
         covered={panelCoversChat}
         findOpen={findOpen}
@@ -905,7 +909,8 @@ function SpaceShell() {
           refreshBots={refreshBots}
           closeMobileSidebar={() => setMobileSidebarOpen(false)}
           createBot={createBot}
-          botAvatarSet={bootstrapMe?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
+          me={bootstrapMe}
+          spaces={spaces}
           discardChatAttachments={composer.discardThreadAttachments}
           clearOpenThread={thread.clearOpenThread}
           deleteRoutineDialogProps={deleteRoutineDialogProps}
@@ -918,11 +923,7 @@ function SpaceShell() {
           stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
           messagingEnabled={messagingSurfaceEnabled}
           onConnectedAppsChange={setFooterLogos}
-          onOpenBot={(bot) => {
-            openCreatedBot(bot);
-            // As after any new bot: the Space's sections and counts come from the server.
-            void bestEffort("refresh bots after opening one", refreshBots());
-          }}
+          onOpenBot={openAndRefreshBot}
         />
       </Suspense>
 
@@ -945,12 +946,12 @@ function SpaceShell() {
           bootstrapMe={bootstrapMe}
           setBootstrapMe={setBootstrapMe}
           messagingEnabled={messagingSurfaceEnabled}
-          memoryConfig={memoryProviderConfig}
           peerConversation={peerConversation}
           setPeerConversation={setPeerConversation}
           active={active}
           peerBot={view.resolveBot}
           openNewSpace={() => dialogs.setNewSpaceOpen(true)}
+          onOpenBot={openAndRefreshBot}
         />
       </Suspense>
 
@@ -985,7 +986,6 @@ function SpaceShell() {
     </BotsSidebarLayout>
   );
 
-  // Render nothing until the first bot list lands so the chat chrome does not flash a bot-less state.
   return (
     <SpaceRpcProvider spaceId={shellSpaceId}>
       {initialBotsLoaded || initialLoadFailed ? (

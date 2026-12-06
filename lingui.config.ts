@@ -21,7 +21,9 @@ export default defineConfig({
     "nl",
     "ja",
     "pl",
+    "uk",
     "th",
+    "vi",
   ],
   catalogs: [
     {

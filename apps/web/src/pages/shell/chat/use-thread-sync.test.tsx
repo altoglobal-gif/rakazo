@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
+import type { ComputerStatus, ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
 import { runThreadSubscription } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
@@ -34,7 +34,7 @@ function syncInput({
   bot = { status: "idle", threadStatus: "idle" },
 }: {
   inGroup: boolean;
-  get: () => Promise<ThreadSnapshot>;
+  get: (input: unknown, options?: { signal?: AbortSignal }) => Promise<ThreadSnapshot>;
   refreshBots?: () => Promise<void>;
   commitSnapshot: (next: ThreadSnapshot | null) => void;
   bot?: { status: string; threadStatus?: string };
@@ -94,6 +94,83 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each(["suspended", null] as const)(
+  "updates an open computer preview from %s when a run wakes it",
+  async (initialState) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const running: ComputerStatus = {
+      botId: "bot-1",
+      mode: "dedicated",
+      kind: "docker",
+      state: "running",
+      controlHolder: "none",
+      controlBotId: null,
+      takeoverRequested: false,
+      screenAvailable: true,
+      screenWidth: 1280,
+      screenHeight: 800,
+      homeRevision: null,
+      busyBotName: null,
+      canUpdate: false,
+      terminalAvailable: false,
+    };
+    const snapshot: ThreadSnapshot = {
+      threadId: "thread-1",
+      cursor: 1,
+      olderCursor: null,
+      messages: [],
+      run: null,
+    };
+    const get = vi.fn(async () => ({ ...snapshot, cursor: 2, computer: running }));
+    const input = syncInput({ inGroup: false, get, commitSnapshot: vi.fn() });
+    const screenUrl = vi.fn(async () => ({ url: "https://screen.test/preview" }));
+    const rpc = { threads: { get }, computer: { screenUrl } };
+    let state!: ReturnType<typeof useComputerState>;
+    function Probe() {
+      state = useComputerState({
+        rpc: rpc as never,
+        panel: "settings",
+        activeId: "bot-1",
+        activeBotId: input.activeBotId,
+      });
+      useThreadSync({ ...input, rpc: rpc as never, computerState: state });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      if (initialState) {
+        await act(async () =>
+          state.commitComputer({ ...running, state: initialState, screenAvailable: false }),
+        );
+      }
+      expect(state.computer?.state ?? null).toBe(initialState);
+      expect(screenUrl).not.toHaveBeenCalled();
+      const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+      const event: ProductEvent = {
+        id: "event-2",
+        spaceId: "space-1",
+        threadId: snapshot.threadId,
+        seq: 2,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        type: "computer.status",
+        botId: "bot-1",
+        payload: { status: "running" },
+      };
+      await act(async () => {
+        subscription.applyEvent(event);
+        subscription.onEvent(event, snapshot);
+      });
+      expect(state.computer?.state).toBe("running");
+      expect(state.screenUrl).toBe("https://screen.test/preview");
+      expect(screenUrl).toHaveBeenCalledExactlyOnceWith({ botId: "bot-1", preview: true });
+      expect(get).toHaveBeenCalledTimes(initialState ? 0 : 1);
+    } finally {
+      act(() => root.unmount());
+    }
+  },
+);
+
 it.each([false, true])(
   "coalesces real %s group event callbacks and drops queued work on leave",
   async (inGroup) => {
@@ -139,6 +216,45 @@ it.each([false, true])(
     expect(subscription.signal.aborted).toBe(true);
   },
 );
+
+it("reads the group snapshot when a retry is queued", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const snapshot = {
+    threadId: "thread-1",
+    groupId: "group-1",
+    cursor: 1,
+    messages: [],
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const queued = { ...snapshot, cursor: 2 };
+  const get = vi.fn(async () => queued);
+  const commitSnapshot = vi.fn();
+  const input = syncInput({ inGroup: true, get, commitSnapshot });
+  function Probe() {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+  await act(async () => {
+    subscription.onEvent(
+      {
+        id: "event-2",
+        type: "thread.meta",
+        threadId: snapshot.threadId,
+        spaceId: "space-1",
+        botId: "bot-1",
+        seq: 2,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        payload: { retryQueued: true },
+      },
+      snapshot,
+    );
+  });
+  expect(commitSnapshot).toHaveBeenCalledWith(queued);
+  act(() => root.unmount());
+});
 
 it.each([false, true])(
   "refreshes a group computer unless this tab initiated it: %s",
@@ -270,6 +386,39 @@ it("reconciles a shared computer's own grant without reading the screen again", 
   expect(input.computerState.refreshComputerScreen).not.toHaveBeenCalled();
   act(() => root.unmount());
 });
+
+it.each([false, true])(
+  "gives the first read no deadline but leaving the chat, in a group: %s",
+  async (inGroup) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const snapshot = {
+      threadId: "thread-1",
+      cursor: 1,
+      messages: [],
+      run: null,
+    } as unknown as ThreadSnapshot;
+    const read = deferred<ThreadSnapshot>();
+    const get = vi.fn((_input: unknown, _options?: { signal?: AbortSignal }) => read.promise);
+    const commitSnapshot = vi.fn();
+    const input = syncInput({ inGroup, get, commitSnapshot });
+    function Probe() {
+      useThreadSync(input);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+    const loaded = subscription.loadInitial();
+    // A slow link must not cut the read short: only leaving the chat cancels it.
+    expect(get.mock.calls[0]![1]?.signal).toBe(subscription.signal);
+    read.resolve(snapshot);
+    await act(async () => {
+      await expect(loaded).resolves.toBe(snapshot);
+    });
+    expect(commitSnapshot).toHaveBeenCalledWith(snapshot);
+    act(() => root.unmount());
+  },
+);
 
 it("leaves the screen to a caller that reads it itself", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
