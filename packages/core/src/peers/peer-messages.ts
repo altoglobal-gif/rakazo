@@ -104,3 +104,39 @@ export function peerConversations(messages: readonly PeerSource[]): PeerConversa
   }
   return [...byPeer.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }
+
+function blockSearchText(block: MessageBlock): string {
+  switch (block.kind) {
+    case "page":
+      return block.title;
+    case "chart":
+    case "file":
+    case "image":
+      return block.name;
+    case "products":
+      return block.items.map((item) => item.title).join(" ");
+    default:
+      return "";
+  }
+}
+
+/** Narrow a peer transcript to messages whose text, speaker or attachments match `query`. */
+export function filterPeerMessages(
+  messages: readonly PeerMessage[],
+  query: string,
+  names?: { botName?: string; peerBotName?: string },
+): PeerMessage[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [...messages];
+  return messages.filter((message) => {
+    const speaker =
+      message.direction === "sent"
+        ? (names?.botName ?? "")
+        : (names?.peerBotName ?? message.peerBotName);
+    if (message.text.toLowerCase().includes(needle)) return true;
+    if (speaker.toLowerCase().includes(needle)) return true;
+    return (message.blocks ?? []).some((block) =>
+      blockSearchText(block).toLowerCase().includes(needle),
+    );
+  });
+}

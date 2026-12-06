@@ -2,7 +2,9 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import {
+  filterPeerMessages,
   loadPeerHistory,
+  needsTimeSeparator,
   newestPageCards,
   pageCardSuperseded,
   peerConversations,
@@ -14,11 +16,12 @@ import {
   DialogClose,
   DialogContent,
   DialogTitle,
+  ListSearchInput,
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { XIcon } from "lucide-react";
-import { useCallback, useMemo, useRef } from "react";
+import { ArrowDown, XIcon } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArtifactFileCard } from "../../components/messages/ArtifactFileCard";
 import { Notice } from "../../components/Notice";
 import { PageBlockCard } from "../../components/pages/PageBlockCard";
@@ -28,6 +31,7 @@ import { transcriptIsNearEnd } from "../../lib/chat/transcript-scroll";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
+import { TimeSeparator } from "../shell/chat/chat-context";
 import { ArtifactImage, ChartBlockView } from "../shell/chat/message-cards";
 import { ProductsBlockView } from "../shell/chat/products-block";
 
@@ -56,7 +60,8 @@ export function PeerMessagesOverlay({
   peerBotAvatarSet?: BotAvatarSet;
   onClose: () => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
+  const locale = i18n?.locale || "en";
   const desktop = desktopBridge();
   const chromeKind = windowChromeKind(desktop);
   const hasWindowChrome = chromeKind !== "none";
@@ -82,6 +87,8 @@ export function PeerMessagesOverlay({
     if (!history.data) return null;
     return peerConversations(history.data).find((entry) => entry.peerBotId === peerBotId) ?? null;
   }, [history.data, peerBotId]);
+  const [query, setQuery] = useState("");
+  const [atEnd, setAtEnd] = useState(true);
   const newestPages = newestPageCards(
     (conversation?.messages ?? []).map((message) => ({
       id: message.messageId,
@@ -89,15 +96,50 @@ export function PeerMessagesOverlay({
     })),
   );
   const peerBotName = conversation?.peerBotName ?? initialPeerBotName;
+  const visibleMessages = useMemo(
+    () =>
+      filterPeerMessages(conversation?.messages ?? [], query, {
+        botName,
+        peerBotName,
+      }),
+    [conversation?.messages, query, botName, peerBotName],
+  );
+  const isFiltering = query.trim().length > 0;
+  const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const followingEnd = useRef(true);
   // The dialog portal can mount after cached history renders. Snap when the transcript
   // attaches, and again when the conversation refreshes if the reader is still following.
   const attachTranscript = useCallback(
     (element: HTMLDivElement | null) => {
-      if (element && conversation && followingEnd.current) element.scrollTop = element.scrollHeight;
+      transcriptRef.current = element;
+      if (element && conversation && followingEnd.current && !isFiltering) {
+        element.scrollTop = element.scrollHeight;
+      }
     },
-    [conversation],
+    [conversation, isFiltering],
   );
+
+  // Markdown blocks and images settle after the initial render; keep snapping while following.
+  useEffect(() => {
+    if (!conversation || isFiltering || typeof ResizeObserver === "undefined") return;
+    const content = contentRef.current;
+    if (!content) return;
+    const observer = new ResizeObserver(() => {
+      const scroller = transcriptRef.current;
+      if (scroller && followingEnd.current) scroller.scrollTop = scroller.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [conversation, isFiltering]);
+
+  function jumpToLatest() {
+    const element = transcriptRef.current;
+    followingEnd.current = true;
+    setAtEnd(true);
+    if (!element) return;
+    element.scrollTop = element.scrollHeight;
+  }
 
   return (
     <Dialog
@@ -152,6 +194,23 @@ export function PeerMessagesOverlay({
           </DialogClose>
         </div>
 
+        {conversation && conversation.messages.length > 0 ? (
+          <div className={`border-b border-sidebar-border py-2.5 ${TRANSCRIPT_CONTENT_PADDING}`}>
+            <ListSearchInput
+              query={query}
+              setQuery={(next) => {
+                setQuery(next);
+                if (!next.trim()) {
+                  followingEnd.current = true;
+                  setAtEnd(true);
+                }
+              }}
+              label={t`Search`}
+              placeholder={t`Search`}
+            />
+          </div>
+        ) : null}
+
         {history.data !== undefined && history.isError && !history.isFetching ? (
           <div className="px-4 pt-3">
             <Notice tone="error">
@@ -179,76 +238,111 @@ export function PeerMessagesOverlay({
           <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
             <Trans>No messages with {peerBotName} yet.</Trans>
           </div>
+        ) : visibleMessages.length === 0 ? (
+          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
+            <Trans>No matches</Trans>
+          </div>
         ) : (
-          <div
-            ref={attachTranscript}
-            data-testid="peer-conversation-transcript"
-            onScroll={(event) => {
-              followingEnd.current = transcriptIsNearEnd(event.currentTarget);
-            }}
-            className={`rk-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto py-5 md:py-6 ${TRANSCRIPT_CONTENT_PADDING}`}
-          >
-            {conversation.messages.map((peerMessage, index) => {
-              const sent = peerMessage.direction === "sent";
-              return (
-                <div
-                  key={`${peerMessage.messageId}-${index}`}
-                  className={`flex ${sent ? "justify-end" : "justify-start"}`}
-                >
-                  <div
-                    className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart" || block.kind === "products") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl px-4 py-2.5 ${
-                      sent ? "bg-accent" : "bg-muted"
-                    }`}
-                  >
-                    <div
-                      className="mb-1 text-label font-medium"
-                      style={{ color: sent ? botColor : peerBotColor }}
-                      dir="auto"
-                    >
-                      {sent ? botName : peerBotName}
-                    </div>
-                    <div className="text-body-lg leading-[1.5] text-foreground/90" dir="auto">
-                      <ChatMarkdown>{peerMessage.text}</ChatMarkdown>
-                      {peerMessage.blocks?.map((block, index) =>
-                        block.kind === "image" ? (
-                          <ArtifactImage
-                            key={index}
-                            target={{ botId }}
-                            artifactId={block.artifactId}
-                            name={block.name}
-                          />
-                        ) : block.kind === "file" ? (
-                          <ArtifactFileCard
-                            key={index}
-                            target={{ botId }}
-                            artifactId={block.artifactId}
-                            name={block.name}
-                            mimeType={block.mimeType}
-                            size={block.size}
-                          />
-                        ) : block.kind === "chart" ? (
-                          <ChartBlockView
-                            key={index}
-                            name={block.name}
-                            spec={block.spec}
-                            data={block.data}
-                          />
-                        ) : block.kind === "products" ? (
-                          <ProductsBlockView key={index} items={block.items} />
-                        ) : block.kind === "page" ? (
-                          <PageBlockCard
-                            key={index}
-                            block={block}
-                            onOpen={onClose}
-                            updated={pageCardSuperseded(newestPages, peerMessage.messageId, block)}
-                          />
-                        ) : null,
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+              ref={attachTranscript}
+              data-testid="peer-conversation-transcript"
+              onScroll={(event) => {
+                const nearEnd = transcriptIsNearEnd(event.currentTarget);
+                followingEnd.current = nearEnd;
+                setAtEnd(nearEnd);
+              }}
+              className={`rk-scroll flex min-h-0 flex-1 flex-col overflow-y-auto py-5 md:py-6 ${TRANSCRIPT_CONTENT_PADDING}`}
+            >
+              <div ref={contentRef} className="flex flex-col gap-2.5">
+                {visibleMessages.map((peerMessage, index) => {
+                  const sent = peerMessage.direction === "sent";
+                  const showTime =
+                    Boolean(peerMessage.createdAt) &&
+                    needsTimeSeparator(
+                      peerMessage.createdAt,
+                      visibleMessages[index - 1]?.createdAt,
+                    );
+                  return (
+                    <Fragment key={`${peerMessage.messageId}-${index}`}>
+                      {showTime ? (
+                        <TimeSeparator createdAt={peerMessage.createdAt} locale={locale} />
+                      ) : null}
+                      <div className={`flex ${sent ? "justify-end" : "justify-start"}`}>
+                        <div
+                          className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart" || block.kind === "products") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl px-4 py-2.5 ${
+                            sent ? "bg-accent" : "bg-muted"
+                          }`}
+                        >
+                          <div
+                            className="mb-1 text-label font-medium"
+                            style={{ color: sent ? botColor : peerBotColor }}
+                            dir="auto"
+                          >
+                            {sent ? botName : peerBotName}
+                          </div>
+                          <div className="text-body-lg leading-[1.5] text-foreground/90" dir="auto">
+                            <ChatMarkdown>{peerMessage.text}</ChatMarkdown>
+                            {peerMessage.blocks?.map((block, blockIndex) =>
+                              block.kind === "image" ? (
+                                <ArtifactImage
+                                  key={blockIndex}
+                                  target={{ botId }}
+                                  artifactId={block.artifactId}
+                                  name={block.name}
+                                />
+                              ) : block.kind === "file" ? (
+                                <ArtifactFileCard
+                                  key={blockIndex}
+                                  target={{ botId }}
+                                  artifactId={block.artifactId}
+                                  name={block.name}
+                                  mimeType={block.mimeType}
+                                  size={block.size}
+                                />
+                              ) : block.kind === "chart" ? (
+                                <ChartBlockView
+                                  key={blockIndex}
+                                  name={block.name}
+                                  spec={block.spec}
+                                  data={block.data}
+                                />
+                              ) : block.kind === "products" ? (
+                                <ProductsBlockView key={blockIndex} items={block.items} />
+                              ) : block.kind === "page" ? (
+                                <PageBlockCard
+                                  key={blockIndex}
+                                  block={block}
+                                  onOpen={onClose}
+                                  updated={pageCardSuperseded(
+                                    newestPages,
+                                    peerMessage.messageId,
+                                    block,
+                                  )}
+                                />
+                              ) : null,
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </Fragment>
+                  );
+                })}
+              </div>
+            </div>
+            <Button
+              variant="floating"
+              size="icon-lg"
+              aria-label={t`Jump to latest`}
+              aria-hidden={atEnd}
+              tabIndex={atEnd ? -1 : 0}
+              onClick={jumpToLatest}
+              className={`absolute bottom-6 left-1/2 z-20 -translate-x-1/2 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
+                atEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"
+              }`}
+            >
+              <ArrowDown strokeWidth={1.8} className="size-[17px]" />
+            </Button>
           </div>
         )}
       </DialogContent>

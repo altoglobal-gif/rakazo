@@ -3,7 +3,9 @@ import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import type { PeerConversation } from "@rakazo/core";
 import {
   displayName,
+  filterPeerMessages,
   loadPeerHistory,
+  needsTimeSeparator,
   newestPageCards,
   peerConversations,
   productTextLines,
@@ -11,8 +13,8 @@ import {
 import { typeScale } from "@rakazo/ui-tokens";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useRef } from "react";
-import type { ScrollViewInstance } from "react-native";
+import { Fragment, useMemo, useRef, useState } from "react";
+import type { NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from "react-native";
 import {
   ActivityIndicator,
   Alert,
@@ -22,10 +24,14 @@ import {
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { InlineImageAttachment } from "../components/media/inline-image-attachment";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SheetCloseButton } from "../components/native/sheet-close-button";
+import { JumpToLatestButton } from "../components/thread/thread-list-controls";
+import { TimeSeparator } from "../components/thread/time-separator";
+import { ListSearchInput } from "../components/ui/list-search-input";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { openMobileArtifact } from "../lib/artifacts/artifact-open";
@@ -42,6 +48,7 @@ export default function PeerChat() {
   useChatOnScreen();
   const router = useRouter();
   const sideInsets = useSideInsets();
+  const insets = useSafeAreaInsets();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const colorScheme = useResolvedAppearance();
@@ -101,7 +108,9 @@ export default function PeerChat() {
         ? { kind: "failed" }
         : { kind: "loading" };
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const userScrolled = useRef(false);
+  const followingEnd = useRef(true);
+  const [atEnd, setAtEnd] = useState(true);
+  const [query, setQuery] = useState("");
 
   const chat = state.kind === "ready" ? state.chat : null;
   const newestPages = newestPageCards(
@@ -111,6 +120,27 @@ export default function PeerChat() {
     })),
   );
   const peerName = displayName(chat?.peerBotName ?? params.peerBotName, t`Bot`);
+  const visibleMessages = useMemo(
+    () =>
+      filterPeerMessages(chat?.messages ?? [], query, {
+        botName,
+        peerBotName: peerName,
+      }),
+    [chat?.messages, query, botName, peerName],
+  );
+  const isFiltering = query.trim().length > 0;
+
+  function snapToEnd(animated: boolean) {
+    scrollRef.current?.scrollToEnd({ animated });
+  }
+
+  function handleScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
+    const nearEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 48;
+    if (nearEnd) followingEnd.current = true;
+    setAtEnd(nearEnd);
+  }
+
   return (
     <View style={[styles.screen, sideInsets]}>
       <Stack.Screen
@@ -138,127 +168,179 @@ export default function PeerChat() {
           ),
         }}
       />
-      <ScrollView
-        ref={scrollRef}
-        // Opens at the latest message like a chat; older ones are above.
-        onContentSizeChange={() => {
-          if (!userScrolled.current) scrollRef.current?.scrollToEnd({ animated: false });
-        }}
-        onScrollBeginDrag={() => {
-          userScrolled.current = true;
-        }}
-        style={styles.screen}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-      >
-        {state.kind === "loading" ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={tokens.mutedForeground} />
-          </View>
-        ) : state.kind === "failed" ? (
-          <View style={styles.center}>
-            <Text style={styles.muted}>{t`Could not load this chat.`}</Text>
-            <Pressable accessibilityRole="button" onPress={retry} hitSlop={8}>
-              <Text style={styles.retry}>{t`Try again`}</Text>
-            </Pressable>
-          </View>
-        ) : !chat?.messages.length ? (
-          <View style={styles.center}>
-            <Text style={styles.muted}>{t`No messages yet`}</Text>
-          </View>
-        ) : (
-          chat.messages.map((item, index) => {
-            const sent = item.direction === "sent";
-            const hasInlineImages = item.blocks?.some(isInlineImageBlock);
-            const bubbleStyle = [styles.bubble, sent && styles.sentBubble];
-            return (
-              <View
-                key={`${item.messageId}-${index}`}
-                style={[
-                  styles.message,
-                  item.blocks?.some((block) => block.kind === "page") && { width: "85%" },
-                  sent ? styles.sent : styles.received,
-                  hasInlineImages ? { gap: 8 } : bubbleStyle,
-                ]}
-              >
-                <View style={hasInlineImages ? bubbleStyle : undefined}>
-                  <Text
+      {chat && chat.messages.length > 0 ? (
+        <View style={styles.searchWrap}>
+          <ListSearchInput
+            query={query}
+            setQuery={(next) => {
+              setQuery(next);
+              if (!next.trim()) {
+                followingEnd.current = true;
+                setAtEnd(true);
+              }
+            }}
+          />
+        </View>
+      ) : null}
+      <View style={styles.body}>
+        <ScrollView
+          ref={scrollRef}
+          // Opens at the latest message like a chat; older ones are above.
+          onLayout={() => {
+            if (followingEnd.current && !isFiltering && visibleMessages.length > 0) {
+              snapToEnd(false);
+            }
+          }}
+          onContentSizeChange={() => {
+            if (followingEnd.current && !isFiltering) snapToEnd(false);
+          }}
+          onScrollBeginDrag={() => {
+            followingEnd.current = false;
+          }}
+          onScroll={handleScroll}
+          scrollEventThrottle={16}
+          style={styles.screen}
+          contentContainerStyle={styles.content}
+          contentInsetAdjustmentBehavior="automatic"
+        >
+          {state.kind === "loading" ? (
+            <View style={styles.center}>
+              <ActivityIndicator color={tokens.mutedForeground} />
+            </View>
+          ) : state.kind === "failed" ? (
+            <View style={styles.center}>
+              <Text style={styles.muted}>{t`Could not load this chat.`}</Text>
+              <Pressable accessibilityRole="button" onPress={retry} hitSlop={8}>
+                <Text style={styles.retry}>{t`Try again`}</Text>
+              </Pressable>
+            </View>
+          ) : !chat?.messages.length ? (
+            <View style={styles.center}>
+              <Text style={styles.muted}>{t`No messages yet`}</Text>
+            </View>
+          ) : visibleMessages.length === 0 ? (
+            <View style={styles.center}>
+              <Text style={styles.muted}>{t`No matches`}</Text>
+            </View>
+          ) : (
+            visibleMessages.map((item, index) => {
+              const sent = item.direction === "sent";
+              const hasInlineImages = item.blocks?.some(isInlineImageBlock);
+              const bubbleStyle = [styles.bubble, sent && styles.sentBubble];
+              const showTime =
+                Boolean(item.createdAt) &&
+                needsTimeSeparator(item.createdAt, visibleMessages[index - 1]?.createdAt);
+              return (
+                <Fragment key={`${item.messageId}-${index}`}>
+                  {showTime ? <TimeSeparator createdAt={item.createdAt} /> : null}
+                  <View
                     style={[
-                      styles.speaker,
-                      {
-                        color: (sent ? params.botColor : params.peerBotColor) ?? tokens.foreground,
-                      },
+                      styles.message,
+                      item.blocks?.some((block) => block.kind === "page") && { width: "85%" },
+                      sent ? styles.sent : styles.received,
+                      hasInlineImages ? { gap: 8 } : bubbleStyle,
                     ]}
-                    numberOfLines={1}
                   >
-                    {sent ? botName : peerName}
-                  </Text>
-                  <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
-                    {item.text}
-                  </ChatMarkdown>
-                </View>
-                {item.blocks?.map((block, index) => {
-                  if (block.kind === "page")
-                    return (
-                      <NewestPageCards.Provider key={index} value={newestPages}>
-                        <PageCard block={block} messageId={item.messageId} />
-                      </NewestPageCards.Provider>
-                    );
-                  if (block.kind === "chart")
-                    return <Text key={index} style={styles.muted}>{`[chart: ${block.name}]`}</Text>;
-                  if (block.kind === "products")
-                    return (
-                      <Text key={index} style={styles.muted}>
-                        {productTextLines(block).join("\n")}
+                    <View style={hasInlineImages ? bubbleStyle : undefined}>
+                      <Text
+                        style={[
+                          styles.speaker,
+                          {
+                            color:
+                              (sent ? params.botColor : params.peerBotColor) ?? tokens.foreground,
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {sent ? botName : peerName}
                       </Text>
-                    );
-                  if (block.kind !== "file" && block.kind !== "image") return null;
-                  if (isInlineImageBlock(block))
-                    return (
-                      <InlineImageAttachment
-                        key={index}
-                        threadTarget={{ botId }}
-                        artifactId={block.artifactId}
-                        name={block.name}
-                        mimeType={block.mimeType}
-                        labelColor={tokens.foreground}
-                        onOpen={() =>
-                          router.push({
-                            pathname: "/image",
-                            params: {
-                              botId,
-                              artifactId: block.artifactId,
-                              name: block.name,
-                              mimeType: block.mimeType,
-                            },
-                          })
-                        }
-                      />
-                    );
-                  return (
-                    <View key={index} style={hasInlineImages ? bubbleStyle : undefined}>
-                      <NativeActionButton
-                        label={block.name}
-                        prominence="plain"
-                        onPress={() =>
-                          void openMobileArtifact(
-                            { botId },
-                            block.artifactId,
-                            block.name,
-                            block.mimeType,
-                          ).catch((error) =>
-                            Alert.alert(t`Could not open file`, errorText(error, t`Try again.`)),
-                          )
-                        }
-                      />
+                      <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
+                        {item.text}
+                      </ChatMarkdown>
                     </View>
-                  );
-                })}
-              </View>
-            );
-          })
-        )}
-      </ScrollView>
+                    {item.blocks?.map((block, blockIndex) => {
+                      if (block.kind === "page")
+                        return (
+                          <NewestPageCards.Provider key={blockIndex} value={newestPages}>
+                            <PageCard block={block} messageId={item.messageId} />
+                          </NewestPageCards.Provider>
+                        );
+                      if (block.kind === "chart")
+                        return (
+                          <Text key={blockIndex} style={styles.muted}>
+                            {`[chart: ${block.name}]`}
+                          </Text>
+                        );
+                      if (block.kind === "products")
+                        return (
+                          <Text key={blockIndex} style={styles.muted}>
+                            {productTextLines(block).join("\n")}
+                          </Text>
+                        );
+                      if (block.kind !== "file" && block.kind !== "image") return null;
+                      if (isInlineImageBlock(block))
+                        return (
+                          <InlineImageAttachment
+                            key={blockIndex}
+                            threadTarget={{ botId }}
+                            artifactId={block.artifactId}
+                            name={block.name}
+                            mimeType={block.mimeType}
+                            labelColor={tokens.foreground}
+                            onOpen={() =>
+                              router.push({
+                                pathname: "/image",
+                                params: {
+                                  botId,
+                                  artifactId: block.artifactId,
+                                  name: block.name,
+                                  mimeType: block.mimeType,
+                                },
+                              })
+                            }
+                          />
+                        );
+                      return (
+                        <View key={blockIndex} style={hasInlineImages ? bubbleStyle : undefined}>
+                          <NativeActionButton
+                            label={block.name}
+                            prominence="plain"
+                            onPress={() =>
+                              void openMobileArtifact(
+                                { botId },
+                                block.artifactId,
+                                block.name,
+                                block.mimeType,
+                              ).catch((error) =>
+                                Alert.alert(
+                                  t`Could not open file`,
+                                  errorText(error, t`Try again.`),
+                                ),
+                              )
+                            }
+                          />
+                        </View>
+                      );
+                    })}
+                  </View>
+                </Fragment>
+              );
+            })
+          )}
+        </ScrollView>
+        {!atEnd && visibleMessages.length > 0 ? (
+          <JumpToLatestButton
+            bottomInset={insets.bottom}
+            insetEnd={16}
+            unread={false}
+            onPress={() => {
+              followingEnd.current = true;
+              setAtEnd(true);
+              snapToEnd(true);
+            }}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -278,6 +360,8 @@ function createStyles() {
     },
     name: { ...typeScale.footnote, fontWeight: "600", flexShrink: 1 },
     screen: { flex: 1, backgroundColor: native.page },
+    body: { flex: 1 },
+    searchWrap: { paddingHorizontal: 16, paddingTop: 12 },
     content: { flexGrow: 1, paddingHorizontal: 16, paddingVertical: 16, gap: 10 },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
     muted: { color: tokens.mutedForeground, ...typeScale.body, textAlign: "center" },

@@ -14,8 +14,37 @@ const { rpc, back, scrollToEnd, scrollProps } = vi.hoisted(() => ({
   back: vi.fn(),
   scrollToEnd: vi.fn(),
   scrollProps: {
-    current: {} as { onContentSizeChange?: () => void; onScrollBeginDrag?: () => void },
+    current: {} as {
+      onLayout?: () => void;
+      onContentSizeChange?: () => void;
+      onScrollBeginDrag?: () => void;
+      onScroll?: (event: {
+        nativeEvent: {
+          contentOffset: { y: number };
+          layoutMeasurement: { height: number };
+          contentSize: { height: number };
+        };
+      }) => void;
+    },
   },
+}));
+
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("../i18n/i18n", () => ({ useDateLocale: () => "en-US" }));
+vi.mock("../../components/thread/thread-list-controls", () => ({
+  JumpToLatestButton: ({ onPress }: { onPress: () => void }) =>
+    createElement("button", { type: "button", "aria-label": "Jump to latest", onClick: onPress }),
+}));
+vi.mock("../../components/ui/list-search-input", () => ({
+  ListSearchInput: ({ query, setQuery }: { query: string; setQuery: (next: string) => void }) =>
+    createElement("input", {
+      type: "search",
+      "aria-label": "Search",
+      value: query,
+      onChange: (event: { target: { value: string } }) => setQuery(event.target.value),
+    }),
 }));
 
 vi.mock("../pages/page-card-detail", () => ({ useChatOnScreen: vi.fn() }));
@@ -133,8 +162,16 @@ vi.mock("react-native", () => {
     }: {
       ref?: Ref<unknown>;
       children?: ReactNode;
+      onLayout?: () => void;
       onContentSizeChange?: () => void;
       onScrollBeginDrag?: () => void;
+      onScroll?: (event: {
+        nativeEvent: {
+          contentOffset: { y: number };
+          layoutMeasurement: { height: number };
+          contentSize: { height: number };
+        };
+      }) => void;
     }) => {
       useImperativeHandle(ref, () => ({ scrollToEnd }));
       scrollProps.current = props;
@@ -318,4 +355,51 @@ it("keeps the chat on screen when a later re-read fails", async () => {
 
   expect(screen.textContent).toContain("note 39");
   expect(screen.textContent).not.toContain("Could not load this chat");
+});
+
+it("shows time separators across the exchange", async () => {
+  const screen = await open();
+  expect(screen.textContent).toContain("Jan 1");
+});
+
+it("snaps on layout and shows Jump to latest once scrolled up", async () => {
+  const screen = await open();
+  act(() => scrollProps.current.onLayout?.());
+  expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+  scrollToEnd.mockClear();
+
+  expect(screen.querySelector('button[aria-label="Jump to latest"]')).toBeNull();
+  act(() => {
+    scrollProps.current.onScrollBeginDrag?.();
+    scrollProps.current.onScroll?.({
+      nativeEvent: {
+        contentOffset: { y: 100 },
+        layoutMeasurement: { height: 600 },
+        contentSize: { height: 3000 },
+      },
+    });
+  });
+  const jump = screen.querySelector<HTMLButtonElement>('button[aria-label="Jump to latest"]');
+  expect(jump).not.toBeNull();
+  act(() => jump?.click());
+  expect(scrollToEnd).toHaveBeenCalledWith({ animated: true });
+  expect(screen.querySelector('button[aria-label="Jump to latest"]')).toBeNull();
+});
+
+it("filters messages when searching and shows No matches when empty", async () => {
+  const screen = await open();
+  const input = screen.querySelector<HTMLInputElement>('input[aria-label="Search"]');
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    setValue?.call(input, "note 37");
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(screen.textContent).toContain("note 37");
+  expect(screen.textContent).not.toContain("note 5");
+
+  act(() => {
+    setValue?.call(input, "missing-word");
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(screen.textContent).toContain("No matches");
 });

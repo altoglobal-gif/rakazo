@@ -28,14 +28,35 @@ vi.mock("@rakazo/chat-ui/web", () => ({
 }));
 vi.mock("@rakazo/ui-web", async () => {
   const dialog = await import("@rakazo/ui-web/components/ui/dialog");
-  const Container = ({ children, ...props }: { children?: ReactNode }) => (
-    <div {...props}>{children}</div>
-  );
   return {
     BotAvatar: () => null,
-    Button: Container,
+    Button: ({ children, ...props }: { children?: ReactNode; [key: string]: unknown }) => (
+      <button type="button" {...props}>
+        {children}
+      </button>
+    ),
+    ListSearchInput: ({
+      query,
+      setQuery,
+      label,
+      placeholder,
+    }: {
+      query: string;
+      setQuery: (next: string) => void;
+      label: string;
+      placeholder: string;
+    }) => (
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={placeholder}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+    ),
     ...dialog,
     Spinner: () => null,
+    cn: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
   };
 });
 
@@ -268,4 +289,73 @@ it("shows chart-only, products-only and page-only replies and marks older page c
     ["New page", "false"],
   ]);
   expect(transcript.textContent).toContain("Latest report");
+});
+
+it("shows time separators across the exchange", async () => {
+  scrollHeight.mockReturnValue(5_000);
+  clientHeight.mockReturnValue(600);
+  api.messages.mockResolvedValue({
+    messages: [
+      {
+        id: "m-1",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        blocks: [
+          { kind: "bot_message_sent", toBotId: "peer", toBotName: "Researcher", text: "first" },
+        ],
+      },
+      {
+        id: "m-2",
+        createdAt: "2026-01-01T00:30:00.000Z",
+        blocks: [
+          { kind: "bot_message_sent", toBotId: "peer", toBotName: "Researcher", text: "later" },
+        ],
+      },
+    ],
+    olderCursor: null,
+  });
+
+  const { transcript } = await open();
+
+  expect(transcript.querySelectorAll('[data-testid="time-separator"]')).toHaveLength(2);
+});
+
+it("reveals Jump to latest when scrolled up and snaps back on click", async () => {
+  scrollHeight.mockReturnValue(5_000);
+  clientHeight.mockReturnValue(600);
+  api.messages.mockResolvedValue({ messages: exchange(40), olderCursor: null });
+
+  const { transcript } = await open();
+  const jump = document.querySelector<HTMLButtonElement>('button[aria-label="Jump to latest"]');
+  expect(jump?.getAttribute("aria-hidden")).toBe("true");
+
+  await scrollTo(transcript, 1_000);
+  expect(jump?.getAttribute("aria-hidden")).toBe("false");
+
+  act(() => jump?.click());
+  expect(transcript.scrollTop).toBe(5_000);
+  expect(jump?.getAttribute("aria-hidden")).toBe("true");
+});
+
+it("filters messages as the reader searches and shows No matches when empty", async () => {
+  scrollHeight.mockReturnValue(5_000);
+  clientHeight.mockReturnValue(600);
+  api.messages.mockResolvedValue({ messages: exchange(10), olderCursor: null });
+
+  await open();
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Search"]');
+  expect(input).not.toBeNull();
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  act(() => {
+    setValue?.call(input, "note 7");
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(document.body.textContent).toContain("note 7");
+  expect(document.body.textContent).not.toContain("note 2");
+
+  act(() => {
+    setValue?.call(input, "no-such-topic");
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(document.body.textContent).toContain("No matches");
 });
