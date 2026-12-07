@@ -42,6 +42,7 @@ import {
   UpdatesSettingsPanel,
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
+import { BotComputersPanel } from "./BotComputersPanel";
 import { LabsSettingsPanel } from "./LabsSettingsPanel";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
@@ -493,6 +494,7 @@ export function SettingsOverlay({
                       <ComputerDeviceSettings />
                     </div>
                   ) : null}
+                  {section === "bot-computers" ? <BotComputersPanel /> : null}
                   {section === "labs" ? (
                     <LabsSettingsPanel
                       labs={labs}

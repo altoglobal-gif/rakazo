@@ -352,6 +352,11 @@ export default function Account() {
             href: "/computers",
             icon: { ios: "desktopcomputer", android: "desktop-outline" },
           })}
+          {settingsLink({
+            title: t`Bot computers`,
+            href: "/bot-computers",
+            icon: { ios: "cpu", android: "hardware-chip-outline" },
+          })}
           {appUsageSupported
             ? settingsLink({
                 title: t`This phone`,

@@ -495,6 +495,47 @@ export class DockerSandboxProvider implements SandboxProvider {
     }
   }
 
+  async stats(
+    computer: ComputerRef,
+    context: AdapterContext,
+  ): Promise<{
+    cpuPercent: number | null;
+    memoryUsedBytes: number | null;
+    memoryLimitBytes: number | null;
+  } | null> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3_000);
+    const signal = context.signal
+      ? AbortSignal.any([context.signal, controller.signal])
+      : controller.signal;
+    try {
+      const res = await fetch(this.url(`/computers/${computer.id}/stats`), {
+        method: "GET",
+        headers: this.headers(context, computer.botId),
+        signal,
+      });
+      if (!res.ok) {
+        cancelResponseBody(res);
+        return null;
+      }
+      const body = await readSandboxJson<{
+        cpuPercent?: number | null;
+        memoryUsedBytes?: number | null;
+        memoryLimitBytes?: number | null;
+      }>(res, signal);
+      return {
+        cpuPercent: typeof body.cpuPercent === "number" ? body.cpuPercent : null,
+        memoryUsedBytes: typeof body.memoryUsedBytes === "number" ? body.memoryUsedBytes : null,
+        memoryLimitBytes: typeof body.memoryLimitBytes === "number" ? body.memoryLimitBytes : null,
+      };
+    } catch (error) {
+      if (context.signal?.aborted) throw error;
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async sendInput(
     computer: ComputerRef,
     input: ComputerInput,

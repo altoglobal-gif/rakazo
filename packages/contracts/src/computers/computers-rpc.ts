@@ -14,6 +14,7 @@ import {
   ComputerSizeSettingSchema,
   ComputerStatusSchema,
   ComputerUpdateSchema,
+  ManagedBotComputerSchema,
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
 
@@ -55,6 +56,7 @@ export const computersRpc = {
     },
   },
   computer: {
+    managed: oc.output(z.array(ManagedBotComputerSchema)),
     status: oc.input(botId).output(ComputerStatusSchema),
     boot: oc.input(botId).output(ComputerStatusSchema),
     stop: oc.input(botId).output(ComputerStatusSchema),

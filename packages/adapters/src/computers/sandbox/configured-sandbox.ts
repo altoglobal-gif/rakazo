@@ -615,6 +615,10 @@ export class ConfiguredSandbox implements SandboxProvider {
     return providerKeepsHome(await this.route(computer), computer);
   }
 
+  async stats(computer: ComputerRef, context: AdapterContext) {
+    return (await this.route(computer)).stats?.(computer, context) ?? null;
+  }
+
   async keepAlive(computer: ComputerRef) {
     await (await this.route(computer)).keepAlive?.(computer);
   }

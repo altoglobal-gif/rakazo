@@ -11,6 +11,7 @@ import {
   Layers,
   MessageCircle,
   Monitor,
+  Server,
   Settings,
   ShieldCheck,
   Volume2,
@@ -89,6 +90,12 @@ export function useSettingsNavItems(available: {
     ...(available.computer
       ? [{ id: "computer" as const, label: t`Computers`, icon: Monitor }]
       : []),
+    {
+      id: "bot-computers",
+      label: t`Bot computers`,
+      icon: Server,
+      description: t`Running bot sandboxes, control status, uptime, and resource usage.`,
+    },
     ...(available.labs ? [{ id: "labs" as const, label: t`Labs`, icon: FlaskConical }] : []),
     { id: "usage", label: t`Usage`, icon: Gauge },
     ...(available.billing ? [{ id: "billing" as const, label: t`Billing`, icon: CreditCard }] : []),

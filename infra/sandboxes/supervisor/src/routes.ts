@@ -414,6 +414,61 @@ app.get("/computers/:id", async (c) => {
   }
 });
 
+app.get("/computers/:id/stats", async (c) => {
+  const headers = identityHeaders(c);
+  const id = c.req.param("id");
+  try {
+    const { container, info } = await managedContainer(id, headers.botId, headers.spaceId);
+    if (!info.State.Running) {
+      return c.json({ cpuPercent: null, memoryUsedBytes: null, memoryLimitBytes: null });
+    }
+    const raw = (await container.stats({ stream: false })) as {
+      cpu_stats?: {
+        cpu_usage?: { total_usage?: number; percpu_usage?: number[] };
+        system_cpu_usage?: number;
+        online_cpus?: number;
+      };
+      precpu_stats?: {
+        cpu_usage?: { total_usage?: number };
+        system_cpu_usage?: number;
+      };
+      memory_stats?: {
+        usage?: number;
+        limit?: number;
+        stats?: { inactive_file?: number; cache?: number };
+      };
+    };
+    const totalNow = raw.cpu_stats?.cpu_usage?.total_usage;
+    const totalPrev = raw.precpu_stats?.cpu_usage?.total_usage;
+    const sysNow = raw.cpu_stats?.system_cpu_usage;
+    const sysPrev = raw.precpu_stats?.system_cpu_usage;
+    const cpus = raw.cpu_stats?.online_cpus ?? raw.cpu_stats?.cpu_usage?.percpu_usage?.length ?? 1;
+    let cpuPercent: number | null = null;
+    if (
+      typeof totalNow === "number" &&
+      typeof totalPrev === "number" &&
+      typeof sysNow === "number" &&
+      typeof sysPrev === "number"
+    ) {
+      const cpuDelta = totalNow - totalPrev;
+      const sysDelta = sysNow - sysPrev;
+      if (sysDelta > 0 && cpuDelta >= 0) {
+        cpuPercent = Math.round((cpuDelta / sysDelta) * cpus * 1000) / 10;
+      }
+    }
+    const usage = raw.memory_stats?.usage;
+    const cache = raw.memory_stats?.stats?.inactive_file ?? raw.memory_stats?.stats?.cache ?? 0;
+    const limit = raw.memory_stats?.limit;
+    const memoryUsedBytes = typeof usage === "number" ? Math.max(0, usage - cache) : null;
+    const memoryLimitBytes = typeof limit === "number" && limit > 0 ? limit : null;
+    return c.json({ cpuPercent, memoryUsedBytes, memoryLimitBytes });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
+    return c.json({ error: message }, 404);
+  }
+});
+
 const EXEC_KEEP_ALIVE_MS = 15_000;
 
 app.post("/computers/:id/exec", async (c) => {

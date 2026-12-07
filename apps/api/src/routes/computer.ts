@@ -69,6 +69,7 @@ import {
   withViewOnly,
 } from "../computers/computer-control.js";
 import { scrollPoint } from "../computers/computer-input.js";
+import { listManagedBotComputers } from "../computers/managed-computers.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
@@ -109,6 +110,9 @@ export function computerRoutes(ctx: RouterContext) {
   const { deps, repos, taughtSkills, authed } = ctx;
   return {
     computer: {
+      managed: authed.computer.managed.handler(async ({ context }) =>
+        listManagedBotComputers(deps, context.actor, context.signal),
+      ),
       status: authed.computer.status.handler(async ({ context, input }) =>
         computerStatus(deps, context.actor, input.botId),
       ),

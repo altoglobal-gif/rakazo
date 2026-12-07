@@ -33,6 +33,7 @@ import type {
   CloudAgentCapabilities,
   CloudAgentHandle,
   CloudAgentLaunchRequest,
+  ComputerResourceStats,
   CloudAgentReplyRequest,
   CloudAgentSnapshot,
   CommandRequest,
@@ -113,6 +114,8 @@ export interface SandboxProvider {
   billsWhileRunning?(computer: Pick<ComputerRef, "kind">): boolean;
   /** Whether the provider running this computer keeps its disk when it stops. */
   keepsHome?(computer: ComputerRef): Promise<boolean>;
+  /** Live CPU and memory usage for a running computer, when the provider reports it. */
+  stats?(computer: ComputerRef, context: AdapterContext): Promise<ComputerResourceStats | null>;
   describe(): AdapterDescriptor<SandboxCapabilities>;
   /** Workspace directory operations for hosts without the standard Unix command tools. */
   workspaceDirectories?(

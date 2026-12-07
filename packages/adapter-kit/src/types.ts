@@ -305,6 +305,13 @@ export interface SnapshotRef {
   createdAt: string;
 }
 
+/** Live resource usage reported for a running computer. */
+export interface ComputerResourceStats {
+  cpuPercent: number | null;
+  memoryUsedBytes: number | null;
+  memoryLimitBytes: number | null;
+}
+
 /**
  * What every computer of one kind can do. A provider declares these once and they never vary by
  * configuration, so shared code can read them from a stored kind without a provider instance.

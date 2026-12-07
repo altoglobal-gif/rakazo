@@ -325,6 +325,10 @@ export class HostAwareSandbox implements SandboxProvider {
     return providerKeepsHome(this.route(computer), computer);
   }
 
+  stats(computer: ComputerRef, context: AdapterContext) {
+    return this.route(computer).stats?.(computer, context) ?? Promise.resolve(null);
+  }
+
   keepAlive(computer: ComputerRef) {
     return this.route(computer).keepAlive?.(computer) ?? Promise.resolve();
   }

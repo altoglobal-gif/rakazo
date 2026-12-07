@@ -70,6 +70,33 @@ export const ComputerStatusSchema = z.object({
   controlLeaseId: Id.optional(),
 });
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>;
+
+export const ManagedBotComputerSchema = z.object({
+  id: Id,
+  scope: ComputerModeSchema,
+  state: z.enum(["stopped", "booting", "running", "suspended", "error"]),
+  bots: z.array(
+    z.object({
+      id: Id,
+      name: z.string(),
+      color: z.string().nullable().optional(),
+    }),
+  ),
+  activity: z.enum(["agent", "takeover", "idle", "stopped"]),
+  activeBotName: z.string().nullable(),
+  controlHolderName: z.string().nullable(),
+  controlLeaseExpiresAt: IsoDate.nullable(),
+  heldByCaller: z.boolean(),
+  actionBotId: Id.nullable(),
+  createdAt: IsoDate,
+  runningSince: IsoDate.nullable(),
+  cpuPercent: z.number().nullable(),
+  memoryUsedBytes: z.number().nullable(),
+  memoryLimitBytes: z.number().nullable(),
+  diskUsedBytes: z.number().nullable(),
+  diskFreeBytes: z.number().nullable(),
+});
+export type ManagedBotComputer = z.infer<typeof ManagedBotComputerSchema>;
 export function computerRepairAction(
   status: Pick<ComputerStatus, "canUpdate">,
 ): "recover" | "reset" {
