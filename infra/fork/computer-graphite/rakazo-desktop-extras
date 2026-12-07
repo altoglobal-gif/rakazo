@@ -59,5 +59,6 @@ start_panel() {
   echo $! >"$pidfile"
 }
 
+start_panel topbar /etc/rakazo/tint2/topbar.tint2rc
 start_panel dock "$state/dock.tint2rc"
 exit 0

@@ -21,14 +21,13 @@ upstream sync.
 
 ### Known limits
 
-- The fluxbox toolbar (the light strip with workspace switcher and date) is not restyled or moved
-  by the init keys in fluxbox 1.3.7 as shipped here: `session.screen0.toolbar.*` values
-  (`visible`, `placement`, `height`) are ignored, and `session.screen0.workspaces` does not change
-  the workspace count either. The dock therefore floats over that strip. Hiding the strip needs a
-  different mechanism than the rc file.
 - `session.screen0.rootCommand` is not executed by this fluxbox build, which is why the wrapper
   exists.
-- The desktop is one workspace by default in upstream too; nothing here changes workspaces.
+- fluxbox reads its settings from `$HOME/.fluxbox` as well as `-rc`, so a test that starts it with
+  the wrong `HOME` silently shows default decorations and an unstyled toolbar. Upstream starts it
+  with `HOME=/tmp/fluxbox-home` (`start.sh`) and with `HOME=<bot home>` per Team screen
+  (`desktop-runtime.ts`); reproduce with those values before judging a change.
+- The tree has one workspace, the upstream default; nothing here changes that.
 
 ### Rebuild and ship
 

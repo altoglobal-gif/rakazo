@@ -1,6 +1,8 @@
 ! Rakazo Graphite: flat, dark, monospace titles.
-! background: none keeps fluxbox from painting the root window; rakazo-desktop-extras sets it.
-background: none
+! background: flat paints the root window; rakazo-desktop-extras sets the same colour with feh.
+background: flat
+background.color: #0e0f11
+background.colorTo: #0e0f11
 
 *.font: DejaVu Sans Mono-9
 *.justify: left
@@ -11,18 +13,25 @@ window.borderColor: #26292e
 window.bevelWidth: 0
 window.title.height: 22
 
+window.font: DejaVu Sans Mono-9
 window.title.focus: flat
 window.title.focus.color: #16181b
+window.title.focus.colorTo: #16181b
 window.title.unfocus: flat
 window.title.unfocus.color: #111215
+window.title.unfocus.colorTo: #111215
 
-window.label.focus: parentrelative
-window.label.unfocus: parentrelative
+window.label.focus: flat
+window.label.focus.color: #16181b
+window.label.unfocus: flat
+window.label.unfocus.color: #111215
 window.label.focus.textColor: #cfd3d7
 window.label.unfocus.textColor: #6b7178
 
-window.button.focus: parentrelative
-window.button.unfocus: parentrelative
+window.button.focus: flat
+window.button.focus.color: #16181b
+window.button.unfocus: flat
+window.button.unfocus.color: #111215
 window.button.pressed: flat
 window.button.pressed.color: #2a2d33
 window.button.focus.picColor: #9aa0a6
@@ -50,33 +59,50 @@ menu.itemHeight: 22
 menu.titleHeight: 22
 menu.title: flat
 menu.title.color: #16181b
+menu.title.colorTo: #16181b
 menu.title.textColor: #9aa0a6
 menu.frame: flat
 menu.frame.color: #16181b
+menu.frame.colorTo: #16181b
 menu.frame.textColor: #cfd3d7
 menu.frame.disableColor: #4a4f56
 menu.hilite: flat
 menu.hilite.color: #2b6cb0
+menu.hilite.colorTo: #2b6cb0
 menu.hilite.textColor: #ffffff
 menu.bullet: empty
 
-! Toolbar is the top bar (placement in fluxbox.init); graphite flat colours, mono font.
+! Toolbar is the top bar: placement comes from fluxbox.init, size and colours from here.
 toolbar: flat
 toolbar.color: #0e0f11
+toolbar.colorTo: #0e0f11
+toolbar.height: 22
 toolbar.borderWidth: 0
+toolbar.borderColor: #1b1d21
 toolbar.bevelWidth: 0
+toolbar.justify: left
 toolbar.font: DejaVu Sans Mono-8
 toolbar.clock: flat
 toolbar.clock.color: #0e0f11
+toolbar.clock.colorTo: #0e0f11
+toolbar.clock.font: DejaVu Sans Mono-8
+toolbar.clock.justify: right
 toolbar.clock.textColor: #9aa0a6
-toolbar.workspace: parentrelative
+toolbar.workspace: flat
+toolbar.workspace.color: #0e0f11
+toolbar.workspace.colorTo: #0e0f11
 toolbar.workspace.textColor: #9aa0a6
 toolbar.iconbar.focused: flat
 toolbar.iconbar.focused.color: #1b1d21
+toolbar.iconbar.focused.colorTo: #1b1d21
 toolbar.iconbar.focused.textColor: #cfd3d7
-toolbar.iconbar.unfocused: parentrelative
+toolbar.iconbar.unfocused: flat
+toolbar.iconbar.unfocused.color: #0e0f11
+toolbar.iconbar.unfocused.colorTo: #0e0f11
 toolbar.iconbar.unfocused.textColor: #6b7178
-toolbar.iconbar.empty: parentrelative
+toolbar.iconbar.empty: flat
+toolbar.iconbar.empty.color: #0e0f11
+toolbar.iconbar.empty.textColor: #6b7178
 toolbar.button: flat
 toolbar.button.color: #0e0f11
 toolbar.button.picColor: #9aa0a6
