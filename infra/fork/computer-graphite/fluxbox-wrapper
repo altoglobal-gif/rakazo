@@ -1,0 +1,21 @@
+#!/bin/bash
+# FORK(alto): start the Graphite dock and top bar for this display, then become fluxbox.
+# fluxbox ignores session.screen0.rootCommand in this build, and every screen (the primary one
+# and each Team screen) starts fluxbox through PATH, so this wrapper is the hook that covers all
+# of them. exec -a keeps argv[0] as /usr/bin/fluxbox so upstream's pkill on "fluxbox -rc ..."
+# still matches this process and stops the screen it belongs to.
+extras=/usr/local/bin/rakazo-desktop-extras
+display="${DISPLAY:-}"
+if [ -x "$extras" ] && [ -n "$display" ] && [ -z "${RAKAZO_DESKTOP_EXTRAS_OFF:-}" ]; then
+  num="${display#:}"
+  num="${num%%.*}"
+  mkdir -p /tmp/rakazo 2>/dev/null || true
+  (
+    for _ in $(seq 1 100); do
+      [ -S "/tmp/.X11-unix/X${num}" ] && break
+      sleep 0.1
+    done
+    "$extras"
+  ) </dev/null >"/tmp/rakazo/desktop-extras-launch-${num}.log" 2>&1 &
+fi
+exec -a /usr/bin/fluxbox /usr/bin/fluxbox.real "$@"

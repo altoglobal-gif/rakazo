@@ -1,0 +1,86 @@
+! Rakazo Graphite: flat, dark, monospace titles.
+! background: none keeps fluxbox from painting the root window; rakazo-desktop-extras sets it.
+background: none
+
+*.font: DejaVu Sans Mono-9
+*.justify: left
+
+! Window frame
+window.borderWidth: 1
+window.borderColor: #26292e
+window.bevelWidth: 0
+window.title.height: 22
+
+window.title.focus: flat
+window.title.focus.color: #16181b
+window.title.unfocus: flat
+window.title.unfocus.color: #111215
+
+window.label.focus: parentrelative
+window.label.unfocus: parentrelative
+window.label.focus.textColor: #cfd3d7
+window.label.unfocus.textColor: #6b7178
+
+window.button.focus: parentrelative
+window.button.unfocus: parentrelative
+window.button.pressed: flat
+window.button.pressed.color: #2a2d33
+window.button.focus.picColor: #9aa0a6
+window.button.unfocus.picColor: #4a4f56
+
+window.handle.focus: flat
+window.handle.focus.color: #16181b
+window.handle.unfocus: flat
+window.handle.unfocus.color: #111215
+window.handleWidth: 0
+
+window.grip.focus: flat
+window.grip.focus.color: #16181b
+window.grip.unfocus: flat
+window.grip.unfocus.color: #111215
+
+window.frame.focusColor: #26292e
+window.frame.unfocusColor: #1b1d21
+
+! Menu (right-click on the desktop)
+menu.borderWidth: 1
+menu.borderColor: #26292e
+menu.bevelWidth: 0
+menu.itemHeight: 22
+menu.titleHeight: 22
+menu.title: flat
+menu.title.color: #16181b
+menu.title.textColor: #9aa0a6
+menu.frame: flat
+menu.frame.color: #16181b
+menu.frame.textColor: #cfd3d7
+menu.frame.disableColor: #4a4f56
+menu.hilite: flat
+menu.hilite.color: #2b6cb0
+menu.hilite.textColor: #ffffff
+menu.bullet: empty
+
+! Toolbar is the top bar (placement in fluxbox.init); graphite flat colours, mono font.
+toolbar: flat
+toolbar.color: #0e0f11
+toolbar.borderWidth: 0
+toolbar.bevelWidth: 0
+toolbar.font: DejaVu Sans Mono-8
+toolbar.clock: flat
+toolbar.clock.color: #0e0f11
+toolbar.clock.textColor: #9aa0a6
+toolbar.workspace: parentrelative
+toolbar.workspace.textColor: #9aa0a6
+toolbar.iconbar.focused: flat
+toolbar.iconbar.focused.color: #1b1d21
+toolbar.iconbar.focused.textColor: #cfd3d7
+toolbar.iconbar.unfocused: parentrelative
+toolbar.iconbar.unfocused.textColor: #6b7178
+toolbar.iconbar.empty: parentrelative
+toolbar.button: flat
+toolbar.button.color: #0e0f11
+toolbar.button.picColor: #9aa0a6
+
+! Slit
+slit: flat
+slit.color: #0e0f11

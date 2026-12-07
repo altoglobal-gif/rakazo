@@ -1,0 +1,29 @@
+[app] (class=Chromium)
+  [Maximized] {yes}
+[end]
+[app] (class=chromium)
+  [Maximized] {yes}
+[end]
+[app] (class=Google-chrome)
+  [Maximized] {yes}
+[end]
+[app] (class=Brave-browser)
+  [Maximized] {yes}
+[end]
+[app] (class=Firefox)
+  [Maximized] {yes}
+[end]
+[app] (class=XTerm)
+  [Maximized] {no}
+[end]
+[app] (class=Pcmanfm)
+  [Maximized] {no}
+[end]
+[app] (class=Mousepad)
+  [Maximized] {no}
+[end]
+[app] (name=tint2)
+  [Deco] {NONE}
+  [Sticky] {yes}
+  [Layer] {2}
+[end]

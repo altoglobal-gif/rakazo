@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# FORK(alto): run by fluxbox (session.screen0.rootCommand) whenever a display starts or
+# fluxbox reconfigures. Sets the wallpaper and starts the dock and top bar for THIS display.
+# Idempotent: safe to run many times. Inherits DISPLAY, HOME and BROWSER from fluxbox.
+set -u
+
+display="${DISPLAY:-:1}"
+num="${display#:}"
+num="${num%%.*}"
+state="/tmp/rakazo/desktop-extras-${num}"
+mkdir -p "$state"
+
+# Wallpaper. feh also sets _XROOTPMAP_ID, which tint2 needs for rounded dock corners.
+feh --no-fehbg --bg-tile /usr/share/rakazo/graphite/wallpaper.png >/dev/null 2>&1 \
+  || xsetroot -solid "#0e0f11" >/dev/null 2>&1 || true
+
+# Launchers for this display. Upstream passes a per-display browser launcher in $BROWSER
+# (/tmp/rakazo/browser-launch-N) so each Team bot opens its own Chrome profile.
+browser="${BROWSER:-rakazo-browser}"
+
+write_launcher() {
+  local id="$1" name="$2" icon="$3"
+  shift 3
+  printf '#!/bin/sh\nexec %s\n' "$*" >"$state/$id.sh"
+  chmod 755 "$state/$id.sh"
+  cat >"$state/$id.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$name
+Exec=$state/$id.sh
+Icon=$icon
+Terminal=false
+EOF
+  echo "launcher_item_app = $state/$id.desktop" >>"$state/dock.tint2rc"
+}
+
+cp /etc/rakazo/tint2/dock.tint2rc "$state/dock.tint2rc"
+write_launcher browser "Browser" web-browser "\"$browser\""
+write_launcher terminal "Terminal" utilities-terminal \
+  "xterm -bg rgb:0e/0f/11 -fg rgb:cf/d3/d7 -cr rgb:7e/e0/b5 -fa 'DejaVu Sans Mono' -fs 10 -title Terminal -xrm 'XTerm*selectToClipboard: true'"
+if command -v pcmanfm >/dev/null 2>&1; then
+  write_launcher files "Files" system-file-manager "pcmanfm \"\$HOME\""
+fi
+if command -v mousepad >/dev/null 2>&1; then
+  write_launcher editor "Editor" accessories-text-editor mousepad
+fi
+
+# Start a panel once per display. A pid file alone is not enough: after a display is torn down
+# and its number reused, the old pid may belong to another process, so check its command line.
+start_panel() {
+  local name="$1" rc="$2" pidfile="$state/$1.pid" pid
+  if [[ -f "$pidfile" ]]; then
+    pid="$(cat "$pidfile" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -qF -- "$rc"; then
+      return 0
+    fi
+  fi
+  nohup tint2 -c "$rc" </dev/null >"$state/$name.log" 2>&1 &
+  echo $! >"$pidfile"
+}
+
+start_panel dock "$state/dock.tint2rc"
+exit 0
